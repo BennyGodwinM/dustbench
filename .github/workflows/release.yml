@@ -92,7 +92,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
           Add-Type -TypeDefinition @"
           using System;
           using System.Collections.Generic;
@@ -182,10 +182,14 @@ jobs:
                 $seen['install-mode'] = $true
                 $number++
                 Save-Picture $window "$number-install-mode"
-                $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
-                $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-                $choice = $all | Where-Object { $_.Current.Name -match 'for me only' } | Select-Object -First 1
-                if ($choice) { $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+                $controls = @(Get-Controls $window)
+                $controls | ForEach-Object { Write-Host "$($_.Class): $($_.Text)" }
+                $choice = $controls | Where-Object { ($_.Text -replace '&', '') -match 'for me only' } | Select-Object -First 1
+                if ($choice) {
+                  [void][Win]::PostMessage($choice.Handle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)   # BM_CLICK
+                } else {
+                  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')   # the recommended choice has the focus
+                }
                 continue
               }
 
