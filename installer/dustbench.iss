@@ -56,7 +56,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 SetupWindowTitle=Setup - %1 {#AppVersion}
 ; a heading that fits on one line, and a line saying what the program is
 WelcomeLabel1=Welcome to [name]
-WelcomeLabel2=This will install [name/ver] on your computer.%n%nDustbench is a workbench for the DUST aerodynamic solver: geometry and meshing, runs, results, sweeps and stability.%n%nClick Next to continue, or Cancel to exit Setup.
+WelcomeLabel2=This will install [name/ver] on your computer.%n%nDustbench is a workbench for the DUST aerodynamic solver: geometry and meshing, runs, results, sweeps and stability.
 
 [Tasks]
 Name: "desktopicon"; Description: "Desktop shortcut"; GroupDescription: "Shortcuts"; Flags: unchecked
