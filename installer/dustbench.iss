@@ -74,7 +74,9 @@ Source: "{#SourceDir}\setup\setup-wsl.sh"; DestDir: "{app}\setup"; Flags: ignore
 
 [Icons]
 Name: "{group}\Dustbench"; Filename: "{app}\dustbench.exe"; WorkingDir: "{app}"; IconFilename: "{app}\dustbench.ico"
-Name: "{group}\Dustbench user guide"; Filename: "{app}\USER_GUIDE.md"; IconFilename: "{app}\dustbench.ico"
+; the guide as a web page: a .md file has no program to open it on most computers
+; (the same guide is inside the program, and USER_GUIDE.md stays in the folder for offline reading)
+Name: "{group}\Dustbench user guide"; Filename: "https://bennygodwinm.github.io/dustbench/USER_GUIDE.html"; IconFilename: "{app}\dustbench.ico"
 Name: "{autodesktop}\Dustbench"; Filename: "{app}\dustbench.exe"; IconFilename: "{app}\dustbench.ico"; Tasks: desktopicon
 
 [Run]
