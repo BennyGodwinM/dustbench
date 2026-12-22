@@ -1,5 +1,6 @@
 # Draws the Dustbench logo (an airfoil shedding vortex particles) from one set of
-# coordinates and writes it as SVG, PNG and a Windows .ico.
+# coordinates and writes it as SVG, PNG and a Windows .ico, plus the pictures of
+# the setup wizard (installer\wizard-*.png).
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-logo.ps1
 
@@ -45,6 +46,11 @@ $SmallDots = @(
     @($Dots[1][0], $Dots[1][1], 9,  0.9))
 
 $IcoSizes = 16, 24, 32, 48, 64, 128, 256
+
+# Setup wizard pictures: the image areas Inno Setup uses from 100% to 250% scaling.
+$WizardLarge = @(@(202, 386), @(269, 515), @(336, 643), @(403, 772), @(430, 824), @(498, 953), @(534, 1022))
+$WizardSmall = 58, 77, 97, 116, 124, 143, 159
+$PageColor = '#000000'   # WizardBackColor in installer\dustbench.iss
 
 # ---------------------------------------------------------------- SVG
 function ConvertTo-LogoSvg {
@@ -146,8 +152,8 @@ function Add-Mark($g, [bool]$small) {
     }
 }
 
-# The mark alone (no tile), cropped to its bounds plus 3 units: for the ribbon.
-function New-MarkBitmap([int]$Height) {
+# Bounds of the mark in design units, plus 3 units.
+function Get-MarkBounds {
     $path = New-FoilPath
     $m = New-Object System.Drawing.Drawing2D.Matrix
     $m.RotateAt($Foil.Angle, (New-Object System.Drawing.PointF($Foil.Pivot[0], $Foil.Pivot[1])))
@@ -159,7 +165,12 @@ function New-MarkBitmap([int]$Height) {
     }
     $r.Inflate(3, 3)
     $m.Dispose(); $path.Dispose()
+    $r
+}
 
+# The mark alone (no tile), cropped to its bounds: for the ribbon.
+function New-MarkBitmap([int]$Height) {
+    $r = Get-MarkBounds
     $scale = $Height / $r.Height
     $width = [int][math]::Ceiling($r.Width * $scale)
     $bmp = New-Object System.Drawing.Bitmap($width, $Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -197,6 +208,60 @@ function New-LogoBitmap([int]$Pixels) {
 
     Add-Mark $g $small
 
+    $g.Dispose()
+    $bmp
+}
+
+# The mark scaled to a given width, centred on a point of a picture.
+function Add-CenteredMark($g, [double]$CenterX, [double]$CenterY, [double]$Width) {
+    $r = Get-MarkBounds
+    $scale = $Width / $r.Width
+    $state = $g.Save()
+    $g.TranslateTransform([single]$CenterX, [single]$CenterY)
+    $g.ScaleTransform([single]$scale, [single]$scale)
+    $g.TranslateTransform([single](-$r.X - $r.Width / 2), [single](-$r.Y - $r.Height / 2))
+    Add-Mark $g $false
+    $g.Restore($state)
+}
+
+function New-Canvas([int]$Width, [int]$Height) {
+    $bmp = New-Object System.Drawing.Bitmap($Width, $Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+    $bmp, $g
+}
+
+# A line of text, centred, with its top at $Top. $Size is the font size in pixels.
+function Add-CenteredText($g, [string]$Text, [string]$Family, [double]$Size, [string]$Color, [double]$CenterX, [double]$Top) {
+    $font = New-Object System.Drawing.Font($Family, [single]$Size, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+    if ($font.Name -ne $Family) { throw "font '$Family' is not installed" }
+    $brush = New-Object System.Drawing.SolidBrush((Get-Color $Color))
+    $format = New-Object System.Drawing.StringFormat([System.Drawing.StringFormat]::GenericTypographic)
+    $format.Alignment = [System.Drawing.StringAlignment]::Center
+    $g.DrawString($Text, $font, $brush, (New-Object System.Drawing.PointF($CenterX, $Top)), $format)
+    $format.Dispose(); $brush.Dispose(); $font.Dispose()
+}
+
+# Side picture of the Welcome and Finished pages.
+function New-WizardLargeBitmap([int]$Width, [int]$Height) {
+    $bmp, $g = New-Canvas $Width $Height
+    $brush = New-Gradient @(0, 0) @(0, $Height) $Tile.Top $Tile.Bottom
+    $g.FillRectangle($brush, 0, 0, $Width, $Height)
+    $brush.Dispose()
+    Add-CenteredMark $g ($Width / 2) ($Height * 0.22) ($Width * 0.70)
+    Add-CenteredText $g 'Dustbench' 'Segoe UI Semibold' ($Width * 0.160) '#ffffff' ($Width / 2) ($Height * 0.360)
+    Add-CenteredText $g 'Workbench for the DUST solver' 'Segoe UI' ($Width * 0.064) '#8b96a8' ($Width / 2) ($Height * 0.360 + $Width * 0.250)
+    $g.Dispose()
+    $bmp
+}
+
+# Top right picture of the other pages.
+function New-WizardSmallBitmap([int]$Pixels) {
+    $bmp, $g = New-Canvas $Pixels $Pixels
+    $g.Clear((Get-Color $PageColor))
+    Add-CenteredMark $g ($Pixels / 2) ($Pixels / 2) ($Pixels * 0.86)
     $g.Dispose()
     $bmp
 }
@@ -287,4 +352,16 @@ $w.Flush()
 [System.IO.File]::WriteAllBytes((Join-Path $assetDir 'dustbench.ico'), $ms.ToArray())
 $w.Dispose()
 
-Write-Host "Logo written to $imgDir and $assetDir"
+$setupDir = Join-Path $root 'installer'
+foreach ($s in $WizardLarge) {
+    $bmp = New-WizardLargeBitmap $s[0] $s[1]
+    [System.IO.File]::WriteAllBytes((Join-Path $setupDir "wizard-large-$($s[0]).png"), (Get-PngBytes $bmp))
+    $bmp.Dispose()
+}
+foreach ($size in $WizardSmall) {
+    $bmp = New-WizardSmallBitmap $size
+    [System.IO.File]::WriteAllBytes((Join-Path $setupDir "wizard-small-$size.png"), (Get-PngBytes $bmp))
+    $bmp.Dispose()
+}
+
+Write-Host "Logo written to $imgDir, $assetDir and $setupDir"

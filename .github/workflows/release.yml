@@ -83,6 +83,153 @@ jobs:
             dist/Dustbench-${{ steps.v.outputs.version }}-windows.zip
           retention-days: 7
 
+      # A rehearsal also runs the setup program as a user would and keeps a picture
+      # of every page. The build machine is thrown away afterwards. Never fails the run.
+      - name: Picture the installer pages
+        if: github.ref_type != 'tag'
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class Win {
+            public delegate bool Proc(IntPtr h, IntPtr l);
+            [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool EnumWindows(Proc p, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, Proc p, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, StringBuilder l);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out Rect r, int size);
+            public static List<IntPtr> Top() {
+              var list = new List<IntPtr>();
+              EnumWindows((h, l) => { list.Add(h); return true; }, IntPtr.Zero);
+              return list;
+            }
+            public static List<IntPtr> Children(IntPtr parent) {
+              var list = new List<IntPtr>();
+              EnumChildWindows(parent, (h, l) => { list.Add(h); return true; }, IntPtr.Zero);
+              return list;
+            }
+            public static string Class(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
+            // WM_GETTEXT reads the text of controls in another process
+            public static string Text(IntPtr h) { var s = new StringBuilder(1024); SendMessage(h, 0x000D, (IntPtr)1024, s); return s.ToString(); }
+          }
+          "@
+
+          $pictures = "dist\installer-pictures"
+          New-Item -ItemType Directory -Force $pictures | Out-Null
+          $setup = (Resolve-Path "dist\Dustbench-${{ steps.v.outputs.version }}-setup.exe").Path
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+
+          # the setup program unpacks itself and runs as a second process (*.tmp)
+          function Get-SetupWindow {
+            $ids = @(Get-Process -Name "Dustbench-*setup*" -ErrorAction SilentlyContinue | ForEach-Object Id)
+            foreach ($h in [Win]::Top()) {
+              $owner = [uint32]0
+              [void][Win]::GetWindowThreadProcessId($h, [ref]$owner)
+              if ($ids -contains $owner -and [Win]::IsWindowVisible($h) -and [Win]::Class($h) -ne 'TApplication') { return $h }
+            }
+          }
+
+          function Save-Picture($window, $name) {
+            [void][Win]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 0x43)   # on top
+            [void][Win]::SetForegroundWindow($window)
+            Start-Sleep -Milliseconds 1200
+            $r = New-Object Win+Rect
+            [void][Win]::DwmGetWindowAttribute($window, 9, [ref]$r, 16)          # visible frame
+            $bmp = New-Object System.Drawing.Bitmap(($r.Right - $r.Left), ($r.Bottom - $r.Top))
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+            $g.Dispose()
+            $bmp.Save("$PWD\$pictures\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            Write-Host "$name $($bmp.Width)x$($bmp.Height)"
+            $bmp.Dispose()
+          }
+
+          function Get-Controls($window) {
+            foreach ($h in [Win]::Children($window)) {
+              if ([Win]::IsWindowVisible($h)) {
+                [pscustomobject]@{ Handle = $h; Class = [Win]::Class($h); Text = [Win]::Text($h) }
+              }
+            }
+          }
+
+          try {
+            Start-Process $setup
+            $seen = @{}
+            $number = 0
+            while ($clock.Elapsed.TotalSeconds -lt 150) {
+              Start-Sleep -Milliseconds 700
+              $window = Get-SetupWindow
+              if (-not $window) { continue }
+
+              if ([Win]::Class($window) -ne 'TWizardForm') {
+                # the install-mode question, asked before the wizard
+                if ($seen['install-mode']) { continue }
+                Start-Sleep -Milliseconds 1000
+                $seen['install-mode'] = $true
+                $number++
+                Save-Picture $window "$number-install-mode"
+                $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+                $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+                $choice = $all | Where-Object { $_.Current.Name -match 'for me only' } | Select-Object -First 1
+                if ($choice) { $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+                continue
+              }
+
+              $controls = @(Get-Controls $window)
+              $texts = ($controls | ForEach-Object Text) -join "`n"
+              $page = switch -Regex ($texts) {
+                'Welcome to'              { 'welcome'; break }
+                'Select Destination'      { 'destination'; break }
+                'Select Additional Tasks' { 'tasks'; break }
+                'Ready to Install'        { 'ready'; break }
+                'Completing'              { 'finished'; break }
+                default                   { $null }
+              }
+              if (-not $page -or $seen[$page]) { continue }
+              $seen[$page] = $true
+              $number++
+              Write-Host "title: $([Win]::Text($window))"
+              Write-Host $texts
+              Save-Picture $window "$number-$page"
+              if ($page -eq 'finished') { break }
+
+              $button = $controls | Where-Object { $_.Class -eq 'TNewButton' -and ($_.Text -replace '&', '') -match '^(Next|Install)' } | Select-Object -First 1
+              if (-not $button) { throw "no button to leave the $page page" }
+              [void][Win]::PostMessage($button.Handle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)   # BM_CLICK
+            }
+            if (-not $seen['finished']) {
+              $window = Get-SetupWindow
+              if ($window) { Save-Picture $window "stuck" }
+              throw "the finished page was not reached"
+            }
+          }
+          finally {
+            Get-Process -Name "Dustbench-*setup*", dustbench -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
+
+      - name: Keep the installer pictures
+        if: github.ref_type != 'tag'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-pictures
+          path: dist/installer-pictures/*.png
+          retention-days: 7
+
       - name: Publish release
         if: github.ref_type == 'tag'
         env:

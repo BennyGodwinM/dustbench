@@ -15,6 +15,15 @@ AppId={{7C0E3B6A-52D4-4E0B-9C1F-D5B7A1E4C2F9}
 AppName=Dustbench
 AppVersion={#AppVersion}
 AppPublisher=Dustbench
+AppPublisherURL=https://github.com/BennyGodwinM/dustbench
+AppSupportURL=https://github.com/BennyGodwinM/dustbench/issues
+AppUpdatesURL=https://github.com/BennyGodwinM/dustbench/releases
+AppCopyright=Copyright (c) 2026 BennyGodwinM
+VersionInfoVersion={#AppVersion}
+VersionInfoCompany=Dustbench
+VersionInfoDescription=Dustbench Setup
+VersionInfoProductName=Dustbench
+UninstallDisplayName=Dustbench
 DefaultDirName={autopf}\Dustbench
 DefaultGroupName=Dustbench
 DisableProgramGroupPage=yes
@@ -25,7 +34,13 @@ OutputDir=..\dist
 OutputBaseFilename=Dustbench-{#AppVersion}-setup
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern
+; dark like the app (needs Inno Setup 6.6 or newer), on the app's true black
+WizardStyle=modern dark includetitlebar
+WizardBackColor=#000000
+; pictures drawn by tools\make-logo.ps1, one for each display scaling
+WizardImageFile=wizard-large-202.png,wizard-large-269.png,wizard-large-336.png,wizard-large-403.png,wizard-large-430.png,wizard-large-498.png,wizard-large-534.png
+WizardSmallImageFile=wizard-small-58.png,wizard-small-77.png,wizard-small-97.png,wizard-small-116.png,wizard-small-124.png,wizard-small-143.png,wizard-small-159.png
+DisableWelcomePage=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; an update replaces the running program: ask to close it first
@@ -37,9 +52,9 @@ UninstallDisplayIcon={app}\dustbench.ico
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
-Name: "deps"; Description: "Set up WSL and DUST after installing (each step asks before it downloads anything)"; Flags: unchecked
-Name: "depscoupled"; Description: "Include preCICE and MBDyn for coupled runs (long build)"; Flags: unchecked
+Name: "desktopicon"; Description: "Desktop shortcut"; GroupDescription: "Shortcuts"; Flags: unchecked
+Name: "deps"; Description: "Set up WSL and DUST (asks before each download)"; GroupDescription: "DUST solver (optional)"; Flags: unchecked
+Name: "depscoupled"; Description: "Add preCICE and MBDyn for coupled runs (long build)"; GroupDescription: "DUST solver (optional)"; Flags: unchecked
 
 [Files]
 Source: "{#SourceDir}\dustbench.exe"; DestDir: "{app}"; Flags: ignoreversion
