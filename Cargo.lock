@@ -696,6 +696,7 @@ dependencies = [
  "egui_plot",
  "glam",
  "hdf5-pure",
+ "png",
  "rfd",
  "serde",
  "serde_json",

@@ -223,6 +223,8 @@ pub struct Reference {
     pub pole: Pole,
     pub rotation: Rotation,
     pub mult: Multiplicity,
+    /// The user's own lines, written into this frame's entry as they are.
+    pub extra: Vec<(String, String)>,
 }
 impl Default for Reference {
     fn default() -> Self {
@@ -236,6 +238,7 @@ impl Default for Reference {
             pole: Pole::default(),
             rotation: Rotation::default(),
             mult: Multiplicity::default(),
+            extra: vec![],
         }
     }
 }
@@ -266,6 +269,8 @@ pub struct Analysis {
     pub n_xyz: [i64; 3],
     pub min_xyz: [f64; 3],
     pub max_xyz: [f64; 3],
+    /// The user's own lines, written inside this analysis block as they are.
+    pub extra: Vec<(String, String)>,
 }
 impl Default for Analysis {
     fn default() -> Self {
@@ -291,6 +296,7 @@ impl Default for Analysis {
             n_xyz: [40, 1, 40],
             min_xyz: [-1.0, 0.0, -1.0],
             max_xyz: [3.0, 0.0, 1.0],
+            extra: vec![],
         }
     }
 }
@@ -425,6 +431,10 @@ pub struct Coupling {
     pub mbdyn_python: String,
     pub python: String,
     pub mbdyn: String,
+    /// Your own preCICE configuration, relative to the case folder; empty = written by the program
+    pub precice_file: String,
+    /// Your own script that runs the coupled solver stage, relative to the case folder; empty = written by the program
+    pub run_script: String,
 }
 impl Default for Coupling {
     fn default() -> Self {
@@ -447,10 +457,29 @@ impl Default for Coupling {
             mbdyn_python: "/usr/local/mbdyn/libexec/mbpy".into(),
             python: "python3".into(),
             mbdyn: "mbdyn".into(),
+            precice_file: String::new(),
+            run_script: String::new(),
         }
     }
 }
 impl Coupling {
+    /// The preCICE configuration the run uses, as DUST and the adapter are given it:
+    /// a path from the case folder, or an absolute Linux path.
+    pub fn precice_path(&self) -> String {
+        let own = self.precice_file.trim().replace('\\', "/");
+        if own.is_empty() {
+            format!("./{}", crate::coupling::PRECICE_FILE)
+        } else if own.starts_with('/') || own.starts_with('.') {
+            own
+        } else {
+            format!("./{own}")
+        }
+    }
+    /// The script the solver stage runs, relative to the case folder.
+    pub fn script_path(&self) -> String {
+        let own = self.run_script.trim().replace('\\', "/");
+        if own.is_empty() { crate::coupling::RUN_SCRIPT.to_string() } else { own }
+    }
     pub fn is_rigid_body(&self) -> bool {
         self.structure != "custom"
     }
@@ -477,6 +506,9 @@ pub struct Project {
     pub name: String,
     pub pre_output: String,
     pub post_basename: String,
+    /// The user's own lines for dust_pre.in and for the top level of dust_post.in.
+    pub pre_extra: Vec<(String, String)>,
+    pub post_extra: Vec<(String, String)>,
     pub components: Vec<Component>,
     pub references: Vec<Reference>,
     pub sim: Sim,
@@ -496,6 +528,8 @@ impl Default for Project {
             name: "case".into(),
             pre_output: "geo_input.h5".into(),
             post_basename: "./Postpro/case".into(),
+            pre_extra: vec![],
+            post_extra: vec![],
             components: vec![],
             references: vec![],
             sim: schema::solver_defaults(),

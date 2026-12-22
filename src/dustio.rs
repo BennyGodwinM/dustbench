@@ -82,6 +82,16 @@ impl W {
         self.1 -= 2;
         self.raw("}");
     }
+    /// The user's own lines, as typed: `keyword = value`, or a bare line such as the `}` of a block.
+    fn extra(&mut self, items: &[(String, String)]) {
+        for (k, v) in items {
+            if v.is_empty() {
+                self.raw(k);
+            } else {
+                self.kv(k, v);
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -97,6 +107,7 @@ pub fn write_pre(p: &Project) -> String {
         w.raw("");
     }
     w.kv("file_name", &p.pre_output);
+    w.extra(&p.pre_extra);
     w.0
 }
 
@@ -161,10 +172,8 @@ pub fn write_component(c: &Component) -> String {
         }
     }
     if !c.extra.is_empty() {
-        w.raw("\n! other options kept from the imported file");
-        for (k, v) in &c.extra {
-            w.kv(k, v);
-        }
+        w.raw("\n! extra lines (your own, or kept from an imported file)");
+        w.extra(&c.extra);
     }
     w.0
 }
@@ -268,6 +277,7 @@ pub fn write_references(p: &Project) -> String {
             }
             w.close();
         }
+        w.extra(&r.extra);
     }
     w.0
 }
@@ -303,10 +313,9 @@ pub fn write_solver(p: &Project) -> String {
         }
     }
     if !p.sim_extra.is_empty() {
-        w.raw("\n! --- other options kept from the imported file ---");
-        for (k, v) in p.sim_extra.iter().filter(|(k, _)| !(p.coupling.enabled && k == "precice_config")) {
-            w.kv(k, v);
-        }
+        w.raw("\n! --- extra lines (your own, or kept from an imported file) ---");
+        let own: Vec<(String, String)> = p.sim_extra.iter().filter(|(k, _)| !(p.coupling.enabled && k == "precice_config")).cloned().collect();
+        w.extra(&own);
     }
     w.0
 }
@@ -404,7 +413,12 @@ pub fn write_post(p: &Project, n_results: Option<usize>) -> String {
             }
             _ => {}
         }
+        w.extra(&a.extra);
         w.close();
+    }
+    if !p.post_extra.is_empty() {
+        w.raw("");
+        w.extra(&p.post_extra);
     }
     w.0
 }
@@ -685,7 +699,23 @@ fn block<'a>(items: &'a [(String, Node)], key: &str) -> Option<&'a [(String, Nod
 // Importer
 // ---------------------------------------------------------------------------
 
-/// Returns the component and the names of nested blocks that were dropped.
+/// A parsed entry as the lines it is written as. Carries what the forms have
+/// no field for, whole blocks included, through an import unchanged.
+fn flatten(key: &str, node: &Node, out: &mut Vec<(String, String)>) {
+    match node {
+        Node::Value(v) => out.push((key.to_string(), v.trim().to_string())),
+        Node::Block(items) => {
+            out.push((key.to_string(), "{".to_string()));
+            for (k, n) in items {
+                flatten(k, n, out);
+            }
+            out.push(("}".to_string(), String::new()));
+        }
+    }
+}
+
+/// Returns the component and the names of nested blocks that have no editor;
+/// those are kept as they are among the component's extra lines.
 pub fn import_component(text: &str, name: &str, ref_tag: &str, geo_file: &str) -> (Component, Vec<String>) {
     let mut c = Component {
         name: name.into(),
@@ -724,13 +754,12 @@ pub fn import_component(text: &str, name: &str, ref_tag: &str, geo_file: &str) -
     }
     for (k, node) in parse_in(text) {
         let kl = k.to_ascii_lowercase();
-        let v = match node {
-            Node::Block(_) => {
-                dropped.push(k);
-                continue;
-            }
-            Node::Value(v) => v,
-        };
+        if matches!(node, Node::Block(_)) {
+            flatten(&k, &node, &mut c.extra);
+            dropped.push(k);
+            continue;
+        }
+        let Node::Value(v) = node else { continue };
         let is_sec = matches!(kl.as_str(), "chord" | "twist" | "airfoil" | "airfoil_table");
         let is_reg = matches!(kl.as_str(), "span" | "sweep" | "dihed" | "nelem_span" | "type_span");
         if is_sec {
@@ -883,7 +912,7 @@ pub fn import_references(text: &str) -> Vec<Reference> {
                     })
                     .collect();
             }
-            _ => {}
+            _ => flatten(&k, &node, &mut cur.extra),
         }
     }
     refs
@@ -928,6 +957,18 @@ pub fn import_analyses(text: &str) -> (Vec<Analysis>, Option<String>) {
             n_xyz: get(b, "n_xyz").and_then(pvec3).map(|v| [v[0] as i64, v[1] as i64, v[2] as i64]).unwrap_or(d.n_xyz),
             min_xyz: v3("min_xyz", d.min_xyz),
             max_xyz: v3("max_xyz", d.max_xyz),
+            extra: {
+                const KNOWN: &[&str] = &[
+                    "type", "name", "start_res", "end_res", "step_res", "format", "average", "component", "variable", "wake", "separate_wake",
+                    "reference_tag", "axis_nod", "axis_dir", "lifting_line_data", "vortex_lattice_data", "n_station", "span_station", "point",
+                    "input_type", "n_xyz", "min_xyz", "max_xyz",
+                ];
+                let mut extra = vec![];
+                for (key, n) in b.iter().filter(|(key, _)| !KNOWN.contains(&key.to_ascii_lowercase().as_str())) {
+                    flatten(key, n, &mut extra);
+                }
+                extra
+            },
         });
     }
     (out, get(&items, "basename").map(|s| s.trim().to_string()))
@@ -946,6 +987,9 @@ pub fn import_case(folder: &Path) -> (Project, Vec<String>) {
         if let Some(f) = get(&items, "file_name") {
             p.pre_output = f.trim().into();
         }
+        for (k, n) in items.iter().filter(|(k, _)| !matches!(k.to_ascii_lowercase().as_str(), "comp_name" | "geo_file" | "ref_tag" | "file_name")) {
+            flatten(k, n, &mut p.pre_extra);
+        }
         let (names, files, tags) = (all(&items, "comp_name"), all(&items, "geo_file"), all(&items, "ref_tag"));
         for ((n, f), t) in names.iter().zip(&files).zip(&tags) {
             let (n, f, t) = (n.trim(), f.trim(), t.trim());
@@ -954,8 +998,7 @@ pub fn import_case(folder: &Path) -> (Project, Vec<String>) {
                     let (c, dropped) = import_component(&gtext, n, t, f);
                     for d in dropped {
                         notes.push(format!(
-                            "{f}: the '{d}' block is not supported by the GUI and was NOT imported. \
-                             The original file is copied to inputs_before_gui when inputs are written."
+                            "{f}: the '{d}' block has no form here. It was kept as it is and is written back unchanged: see Extra lines on the Geometry page."
                         ));
                     }
                     if !matches!(c.mesh_file_type.as_str(), "parametric" | "cgns" | "basic") {
@@ -982,7 +1025,10 @@ pub fn import_case(folder: &Path) -> (Project, Vec<String>) {
     if let Some(text) = read("dust.in") {
         p.set("output_detailed_geo", Val::Bool(false)); // DUST's default unless the file says otherwise
         for (k, node) in parse_in(&text) {
-            let Node::Value(v) = node else { continue };
+            let Node::Value(v) = node else {
+                flatten(&k, &node, &mut p.sim_extra);
+                continue;
+            };
             match schema::find(&k).and_then(|prm| pval(&v, prm.kind).map(|val| (prm.key, val))) {
                 Some((key, val)) => p.set(key, val),
                 None => p.sim_extra.push((k, v)),
@@ -1001,6 +1047,9 @@ pub fn import_case(folder: &Path) -> (Project, Vec<String>) {
         p.analyses = an;
         if let Some(b) = base {
             p.post_basename = b;
+        }
+        for (k, n) in parse_in(&text).iter().filter(|(k, _)| !matches!(k.to_ascii_lowercase().as_str(), "analysis" | "basename" | "data_basename")) {
+            flatten(k, n, &mut p.post_extra);
         }
     }
     (p, notes)
@@ -1030,6 +1079,52 @@ mod tests {
         assert_eq!(get(block(m, "pole").unwrap(), "input"), Some("position"));
         assert_eq!(pvec(get(block(m, "rotation").unwrap(), "axis").unwrap()), Some(vec![0.0, 1.0, 0.0]));
         assert_eq!(get(&p, "b").and_then(pbool), Some(true));
+    }
+
+    #[test]
+    fn own_lines_reach_every_input_file() {
+        let kv = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let mut p = template_wing();
+        p.pre_extra = vec![kv("tol_se_wing", "0.001")];
+        p.sim_extra = vec![kv("my_solver_key", "7")];
+        p.post_extra = vec![kv("analysis = {", ""), kv("type", "my_kind"), kv("}", "")];
+        p.components[0].extra = vec![kv("hinge = {", ""), kv("hinge_tag", "flap"), kv("}", "")];
+        p.references[0].extra = vec![kv("my_frame_key", "T")];
+        p.analyses[0].extra = vec![kv("my_analysis_key", "2.5")];
+
+        assert!(write_pre(&p).contains("\ntol_se_wing = 0.001\n"));
+        assert!(write_solver(&p).contains("\nmy_solver_key = 7\n"));
+        // a bare line is written bare, so a whole block can be typed in
+        assert!(write_component(&p.components[0]).contains("\nhinge = {\nhinge_tag = flap\n}\n"));
+        let refs = write_references(&p);
+        assert!(refs.contains("\nmy_frame_key = T\n"), "{refs}");
+        let post = write_post(&p, Some(10));
+        assert!(post.contains("\n  my_analysis_key = 2.5\n}"), "{post}");
+        assert!(post.ends_with("\nanalysis = {\ntype = my_kind\n}\n"), "{post}");
+        // and the files still parse as DUST input
+        let parsed = parse_in(&post);
+        assert_eq!(parsed.iter().filter(|(k, _)| k == "analysis").count(), p.analyses.len() + 1);
+    }
+
+    #[test]
+    fn blocks_without_a_form_survive_an_import() {
+        let wing = write_component(&template_wing().components[0]);
+        let text = format!("{wing}\nn_hinges = 1\nhinge = {{\n  hinge_tag = aileron\n  node1 = (/0.3, 1.0, 0.0/)\n  inner = {{\n    depth = 2\n  }}\n}}\n");
+        let (c, kept) = import_component(&text, "wing", "Wing", "wing.in");
+        assert_eq!(kept, vec!["hinge".to_string()]);
+        let again = write_component(&c);
+        let parsed = parse_in(&again);
+        let Some(Node::Block(h)) = parsed.iter().find(|(k, _)| k == "hinge").map(|(_, n)| n) else { panic!("{again}") };
+        assert_eq!(get(h, "hinge_tag"), Some("aileron"));
+        assert_eq!(get(block(h, "inner").unwrap(), "depth"), Some("2"));
+        assert_eq!(get(&parsed, "n_hinges"), Some("1"));
+        // a second trip changes nothing more
+        assert_eq!(import_component(&again, "wing", "Wing", "wing.in").0, c);
+
+        let (an, _) = import_analyses("basename = x\nanalysis = {\n type = viz\n name = v\n my_key = 3\n}\n");
+        assert_eq!(an[0].extra, vec![("my_key".to_string(), "3".to_string())]);
+        let refs = import_references("reference_tag = A\nparent_tag = 0\nmy_frame_key = T\n");
+        assert_eq!(refs[0].extra, vec![("my_frame_key".to_string(), "T".to_string())]);
     }
 
     #[test]

@@ -202,6 +202,15 @@ impl App {
                 ui.add(egui::TextEdit::singleline(&mut c.mbdyn).desired_width(180.0));
             });
         });
+        theme::section(ui, "Own files");
+        form(ui, "cpl_own", |ui| {
+            row(ui, "preCICE configuration", "Your own file, relative to the case folder. Empty: the program writes precice-config.xml from the settings above. Your file is never overwritten", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut c.precice_file).hint_text("written by the program").desired_width(360.0));
+            });
+            row(ui, "Run script", "Your own script for the coupled solver stage, started with the Python above from the case folder. Empty: the program writes run_coupled.py. Your file is never overwritten", |ui| {
+                ui.add(egui::TextEdit::singleline(&mut c.run_script).hint_text("written by the program").desired_width(360.0));
+            });
+        });
         ui.add_space(8.0);
         ui.label(theme::muted("The Run page starts DUST, MBDyn and the adapter together when the solver runs. MBDyn's output goes to structure/Output in the case folder."));
     }

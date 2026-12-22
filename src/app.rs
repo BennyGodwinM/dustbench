@@ -167,10 +167,20 @@ pub struct App {
     pub settings: crate::update::Settings,
     pub ribbon_tab: RibbonTab,
     show_new: bool,
+    /// `--shot <file>`: save a picture of the window once it has settled, then close
+    shot: Option<Shot>,
+}
+
+struct Shot {
+    file: PathBuf,
+    /// frames still to draw before the picture is asked for
+    wait: u32,
+    asked: bool,
+    done: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>, then: Option<String>, show: Option<String>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, open: Option<PathBuf>, then: Option<String>, show: Option<String>, shot: Option<String>) -> Self {
         let settings = crate::update::Settings::load();
         theme::apply(&cc.egui_ctx, settings.dark);
         let ctx = cc.egui_ctx.clone();
@@ -243,6 +253,7 @@ impl App {
             settings,
             ribbon_tab: RibbonTab::Home,
             show_new: false,
+            shot: shot.map(|file| Shot { file: PathBuf::from(file), wait: 40, asked: false, done: Default::default() }),
         };
         if let Some(folder) = open {
             app.open_folder(&folder);
@@ -259,10 +270,10 @@ impl App {
             }
             _ => {}
         }
-        if let Some(spec) = show {
-            app.show_view(&spec);
+        for spec in show.as_deref().unwrap_or("").split(',').filter(|s| !s.trim().is_empty()) {
+            app.show_view(spec.trim(), &cc.egui_ctx);
         }
-        if app.settings.check_updates_at_start && crate::update::slug().is_some() {
+        if app.shot.is_none() && app.settings.check_updates_at_start && crate::update::slug().is_some() {
             app.upd.check(app.wake.clone(), true);
         }
         app
@@ -351,7 +362,7 @@ impl App {
             match Project::load(folder) {
                 Ok(p) => {
                     self.adopt(p, true);
-                    self.say(Status::Good, format!("Opened {}", folder.display()));
+                    self.say(Status::Good, format!("Opened {}", crate::widgets::short_path(folder.as_ref(), 70)));
                 }
                 Err(e) => self.say(Status::Bad, e),
             }
@@ -1085,7 +1096,7 @@ impl App {
                 self.page = Page::Study;
                 self.start_study();
             }
-            Act::Guide(words) => self.show_view(&format!("guide:{words}")),
+            Act::Guide(words) => self.show_view(&format!("guide:{words}"), ctx),
             Act::OnlineGuide => {
                 if let Some(url) = crate::update::guide_url() {
                     ctx.open_url(egui::OpenUrl::new_tab(url));
@@ -1192,10 +1203,99 @@ impl App {
     }
 }
 
+impl App {
+    /// `--show <view>[,<view>...]`: open on a view, for shortcuts that go straight
+    /// to one place and for scripted checks. Views: `page:<name>`, `results:<tab>`,
+    /// `ribbon:<tab>`, `study:<tab number>`, `guide:<words in a heading>`,
+    /// `dynamics`, `new` (the New-project dialog), `theme:light|dark` (this run only).
+    pub fn show_view(&mut self, spec: &str, ctx: &egui::Context) {
+        let (what, arg) = spec.split_once(':').unwrap_or((spec, ""));
+        let arg_l = arg.to_lowercase();
+        match what {
+            "page" => {
+                if let Some(page) = PAGES.iter().find(|p| p.3.to_lowercase().starts_with(&arg_l) || format!("{:?}", p.1).to_lowercase() == arg_l) {
+                    self.page = page.1;
+                }
+            }
+            "results" => {
+                self.page = Page::Results;
+                self.res_tab = match arg_l.as_str() {
+                    "flow" => ResTab::Flow,
+                    "dynamics" => ResTab::Dynamics,
+                    "files" => ResTab::Files,
+                    _ => ResTab::Loads,
+                };
+                if self.res_tab == ResTab::Files {
+                    self.refresh_post_files();
+                }
+            }
+            "ribbon" => {
+                if let Some(tab) = RIBBON_TABS.iter().find(|t| t.1.to_lowercase() == arg_l) {
+                    self.ribbon_tab = tab.0;
+                }
+            }
+            "dynamics" => {
+                self.page = Page::Results;
+                self.res_tab = ResTab::Dynamics;
+            }
+            "study" => {
+                self.page = Page::Study;
+                self.st.tab = arg.parse().unwrap_or(0);
+            }
+            "guide" => {
+                self.page = Page::Guide;
+                self.st.guide_jump = crate::page_study::GUIDE.lines().position(|l| l.starts_with('#') && l.to_lowercase().contains(&arg_l));
+            }
+            "new" => self.show_new = true,
+            "theme" => theme::set_dark(ctx, arg_l != "light"),
+            _ => {}
+        }
+    }
+
+    /// The `--shot` picture: wait until nothing is running and the layout has
+    /// settled, ask the window for its pixels, save them, close.
+    fn shot_step(&mut self, ctx: &egui::Context) {
+        let busy = self.running() || self.st.run.is_some();
+        let Some(s) = &mut self.shot else { return };
+        ctx.request_repaint();
+        if s.done.load(std::sync::atomic::Ordering::Relaxed) {
+            self.shot = None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        } else if busy {
+            s.wait = 40;
+        } else if s.wait > 0 {
+            s.wait -= 1;
+        } else if !s.asked {
+            s.asked = true;
+            let (file, done) = (s.file.clone(), s.done.clone());
+            ctx.request_screenshot(move |image| {
+                if let Err(e) = save_png(&file, &image) {
+                    eprintln!("could not save {}: {e}", file.display());
+                }
+                done.store(true, std::sync::atomic::Ordering::Relaxed);
+            });
+        }
+    }
+}
+
+fn save_png(file: &std::path::Path, image: &egui::ColorImage) -> Result<(), String> {
+    if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let out = std::io::BufWriter::new(std::fs::File::create(file).map_err(|e| e.to_string())?);
+    let mut enc = png::Encoder::new(out, image.size()[0] as u32, image.size()[1] as u32);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    let rgb: Vec<u8> = image.pixels().iter().flat_map(|c| [c.r(), c.g(), c.b()]).collect();
+    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+    writer.write_image_data(&rgb).map_err(|e| e.to_string())
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.tick(&ctx);
+        self.shot_step(&ctx);
         let mut acts = Vec::new();
         self.shortcuts(&ctx, &mut acts);
         self.ribbon(ui, &mut acts);

@@ -41,7 +41,7 @@ pub fn component_lines(p: &Project, c: &Component) -> Vec<(String, String)> {
 /// everything runs from the case folder.
 pub fn solver_lines(p: &Project) -> Vec<(String, String)> {
     if p.coupling.enabled {
-        vec![("precice_config".into(), format!("./{PRECICE_FILE}"))]
+        vec![("precice_config".into(), p.coupling.precice_path())]
     } else {
         vec![]
     }
@@ -240,6 +240,7 @@ MBDYN = @MBDYN@
 MBD_FILE = @MBD_FILE@
 MBD_OUT = @MBD_OUT@
 NODES_FILE = @NODES_FILE@
+PRECICE_FILE = @PRECICE_FILE@
 DT = @DT@
 NNODES = @NNODES@
 THREADS = @THREADS@
@@ -312,7 +313,7 @@ except Exception as problem:
 try:
     mbd = MBDynInterface()
     mbd.initialize(path=sock, verbose=1, nnodes=NNODES, accels=1, dumpAuxFile=True, dumpAuxFilen="./nnodes.dat")
-    adapter = MBDynAdapter(mbd, config_file_name="./precice-config.xml")
+    adapter = MBDynAdapter(mbd, config_file_name=PRECICE_FILE)
     say(" [coupling] coupled simulation running")
     adapter.runPreCICE(DT)
 except BaseException as problem:  # preCICE ends the slower side with an exception when the other one finishes
@@ -344,6 +345,7 @@ pub fn run_script(p: &Project) -> String {
         .replace("@MBD_FILE@", &py(&c.mbd_path(&p.name)))
         .replace("@MBD_OUT@", &py(&c.mbd_output(&p.name)))
         .replace("@NODES_FILE@", &py(&nodes))
+        .replace("@PRECICE_FILE@", &py(&c.precice_path()))
         .replace("@DT@", &fnum(p.real("dt").unwrap_or(0.01)))
         .replace("@NNODES@", &node_count(p).to_string())
         .replace("@THREADS@", &p.runner.threads.to_string())
@@ -357,7 +359,14 @@ pub fn files(p: &Project) -> Vec<(String, String)> {
     if !c.enabled {
         return vec![];
     }
-    let mut out = vec![(PRECICE_FILE.to_string(), precice_xml(p)), (RUN_SCRIPT.to_string(), run_script(p))];
+    // a file the user supplies is theirs: it is never written or overwritten here
+    let mut out = vec![];
+    if c.precice_file.trim().is_empty() {
+        out.push((PRECICE_FILE.to_string(), precice_xml(p)));
+    }
+    if c.run_script.trim().is_empty() {
+        out.push((RUN_SCRIPT.to_string(), run_script(p)));
+    }
     if c.is_rigid_body() {
         out.push((c.mbd_path(&p.name), mbdyn_model(p)));
         out.push((NODES_FILE.to_string(), nodes_text(p)));
@@ -409,7 +418,13 @@ pub fn validate(p: &Project) -> Vec<String> {
         if c.dofs.iter().all(|d| !d.free) {
             out.push("Coupling: every direction of the body is locked, so nothing can move. Free at least one.".into());
         }
-    } else if p.path.is_some() {
+    }
+    for (what, own) in [("preCICE configuration", c.precice_file.trim()), ("run script", c.run_script.trim())] {
+        if !own.is_empty() && !own.starts_with('/') && p.path.is_some() && !p.abs(own).exists() {
+            out.push(format!("Coupling: your own {what} '{own}' is not in the case folder."));
+        }
+    }
+    if !c.is_rigid_body() && p.path.is_some() {
         if !p.abs(&c.mbd_file).exists() {
             out.push(format!("Coupling: MBDyn file '{}' is not in the case folder.", c.mbd_file));
         }
@@ -1039,6 +1054,24 @@ mod tests {
         let heave = (12_000.0f64 / 30.0).sqrt() / (2.0 * PI);
         let pitch = (2_500.0f64 / (2.5 + 30.0 * 0.05 * 0.05)).sqrt() / (2.0 * PI);
         assert!(f[0] < heave.min(pitch) + 1e-6 && f[1] > heave.max(pitch) - 1e-6, "{f:?} vs {heave} {pitch}");
+    }
+
+    #[test]
+    fn own_coupling_files_are_used_and_never_written() {
+        let mut p = template_aeroelastic();
+        let names = |p: &Project| files(p).into_iter().map(|f| f.0).collect::<Vec<_>>();
+        assert!(names(&p).contains(&PRECICE_FILE.to_string()) && names(&p).contains(&RUN_SCRIPT.to_string()));
+        assert_eq!(solver_lines(&p)[0].1, "./precice-config.xml");
+        assert!(run_script(&p).contains("PRECICE_FILE = \"./precice-config.xml\""));
+
+        p.coupling.precice_file = "setup\\my-precice.xml".into();
+        assert!(!names(&p).contains(&PRECICE_FILE.to_string()) && names(&p).contains(&RUN_SCRIPT.to_string()));
+        assert_eq!(solver_lines(&p)[0].1, "./setup/my-precice.xml");
+        assert!(run_script(&p).contains("PRECICE_FILE = \"./setup/my-precice.xml\""));
+
+        p.coupling.run_script = "my_run.py".into();
+        assert!(!names(&p).iter().any(|n| n == RUN_SCRIPT || n == "my_run.py"), "{:?}", names(&p));
+        assert_eq!(p.coupling.script_path(), "my_run.py");
     }
 
     #[test]

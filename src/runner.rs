@@ -60,7 +60,7 @@ const HELPER: &str = ".dustbench_run.sh";
 fn program(p: &Project, stage: Stage) -> (String, String) {
     if stage == Stage::Solver && p.coupling.enabled {
         let python = p.coupling.python.trim();
-        (if python.is_empty() { "python3".into() } else { python.to_string() }, crate::coupling::RUN_SCRIPT.to_string())
+        (if python.is_empty() { "python3".into() } else { python.to_string() }, p.coupling.script_path())
     } else {
         (exe_path(&p.runner, stage), stage.input().to_string())
     }

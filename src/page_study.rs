@@ -73,28 +73,6 @@ impl App {
     // running a sweep
     // ------------------------------------------------------------------
 
-    /// `--show dynamics | study:<tab number> | guide:<words in a heading>`: open on
-    /// that view. For scripted checks and for shortcuts that open one view.
-    pub fn show_view(&mut self, spec: &str) {
-        let (what, arg) = spec.split_once(':').unwrap_or((spec, ""));
-        match what {
-            "dynamics" => {
-                self.page = crate::app::Page::Results;
-                self.res_tab = crate::app::ResTab::Dynamics;
-            }
-            "study" => {
-                self.page = crate::app::Page::Study;
-                self.st.tab = arg.parse().unwrap_or(0);
-            }
-            "guide" => {
-                self.page = crate::app::Page::Guide;
-                let want = arg.to_lowercase();
-                self.st.guide_jump = GUIDE.lines().position(|l| l.starts_with('#') && l.to_lowercase().contains(&want));
-            }
-            _ => {}
-        }
-    }
-
     pub fn start_study(&mut self) {
         if self.running() || !self.save() {
             return;
@@ -248,8 +226,25 @@ impl App {
                 });
             });
         });
+        theme::section(ui, "Axes of the model");
+        form(ui, "st_axes", |ui| {
+            row(ui, "Wind at zero angles", "The direction the air moves when α and β are zero. DUST's usual choice is +x.", |ui| {
+                widgets::vec3(ui, &mut s.wind_axis);
+            });
+            row(ui, "Up", "The direction lift points at zero angle of attack. DUST's usual choice is +z. It is squared up against the wind direction.", |ui| {
+                widgets::vec3(ui, &mut s.up_axis);
+            });
+        });
+        let ax = study::axes(s);
+        let v = |a: [f64; 3]| format!("({}, {}, {})", fmt_sig(a[0]), fmt_sig(a[1]), fmt_sig(a[2]));
+        if study::norm_ok(s) {
+            ui.label(theme::muted(format!("Downstream {}, right {}, up {}.", v(ax.x), v(ax.y), v(ax.z))));
+        } else {
+            theme::status(ui, Status::Warn, "These two directions do not make a frame (one is zero, or they are parallel). x downstream, z up is used instead.");
+        }
         ui.label(theme::muted(
-            "The free stream is turned, the model stays put: U (cos α cos β, −sin β, sin α cos β) with x downstream, y to the right wing, z up. \
+            "The free stream is turned, the model stays put: U (cos α cos β · downstream − sin β · right + sin α cos β · up). \
+             Positive α raises the nose against the wind, positive β brings the wind from the right. \
              Any tilt set on the Reference frames page adds to α. Speed is the size of the free stream from Solver settings unless swept.",
         ));
 
@@ -431,7 +426,8 @@ impl App {
                         ui.label(format!("{:.2} % of c_ref", 100.0 * margin));
                     });
                     row(ui, "Neutral point", "Moment point at which Cm no longer changes with α", |ui| {
-                        ui.label(format!("x = {} m  (moment point at x = {} m)", fmt_sig(x_np), fmt_sig(rv.moment_point[0])));
+                        let at = crate::mesher::dot(rv.moment_point, study::axes(&self.p.study).x);
+                        ui.label(format!("{} m along the downstream axis  (moment point at {} m)", fmt_sig(x_np), fmt_sig(at)));
                     });
                 });
                 if let Some((lo, hi)) = d.fit_range {
@@ -652,14 +648,21 @@ fn render_markdown(ui: &mut Ui, lines: &[&str], jump: Option<usize>) {
                 .filter(|r| !r.chars().all(|c| "|-: ".contains(c)))
                 .map(|r| r.trim().trim_matches('|').split('|').map(|c| plain(c.trim())).collect())
                 .collect();
+            // A grid cell has no width of its own to wrap in, so each column is given one:
+            // its longest text, or its share of the page when the table is too wide for that.
+            let n_cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+            let chars: Vec<f32> = (0..n_cols).map(|c| rows.iter().filter_map(|r| r.get(c)).map(|s| s.chars().count()).max().unwrap_or(1).clamp(4, 80) as f32).collect();
+            let room = (ui.available_width().min(900.0) - 18.0 * n_cols as f32).max(200.0);
+            let natural = |c: usize| chars[c] * 7.6 + 4.0;
+            let squeeze = (room / (0..n_cols).map(natural).sum::<f32>().max(1.0)).min(1.0);
             egui::Grid::new(("guide_table", i)).striped(true).spacing([18.0, 5.0]).show(ui, |ui| {
                 for (k, r) in rows.iter().enumerate() {
-                    for cell in r {
-                        if k == 0 {
-                            ui.strong(cell.as_str());
-                        } else {
-                            ui.add(egui::Label::new(cell.as_str()).wrap());
-                        }
+                    for (c, cell) in r.iter().enumerate() {
+                        ui.scope(|ui| {
+                            ui.set_max_width((natural(c) * squeeze).max(60.0));
+                            let text = egui::RichText::new(cell.as_str());
+                            ui.add(egui::Label::new(if k == 0 { text.strong() } else { text }).wrap());
+                        });
                     }
                     ui.end_row();
                 }

@@ -227,6 +227,9 @@ impl App {
             let n = self.files.last().map(|f| f.0);
             widgets::preview(ui, "post_preview_text", &dustio::write_post(&self.p, n));
         });
+        egui::Panel::bottom("post_extra_panel").show(ui, |ui| {
+            crate::page_model::extra_lines_titled(ui, "Extra lines for the whole file", "post_extra", "Lines for the top level of dust_post.in, for example a whole analysis block of a kind that has no form here.", &mut self.p.post_extra);
+        });
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 form(ui, "post_base", |ui| {
@@ -239,7 +242,10 @@ impl App {
                 let tags = self.p.ref_tags();
                 let i = self.sel_an;
                 match self.p.analyses.get_mut(i) {
-                    Some(a) => analysis_editor(ui, a, &comps, &tags),
+                    Some(a) => {
+                        analysis_editor(ui, a, &comps, &tags);
+                        crate::page_model::extra_lines(ui, "an_extra", "Anything dust_post accepts that has no field here, written inside this analysis block as typed.", &mut a.extra);
+                    }
                     None => {
                         ui.label("No analyses yet. Add one on the left: integral loads for forces and moments, viz for ParaView files.");
                     }

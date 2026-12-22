@@ -40,7 +40,7 @@ fn main() -> eframe::Result<()> {
         println!("Dustbench {}", update::VERSION);
         return Ok(());
     }
-    // ... --show dynamics | study:<tab> | guide:<heading>   open on that view
+    // ... --show <view>[,<view>...]   open on a view: page:<name> | results:<tab> | ribbon:<tab> | study:<n> | guide:<heading> | new | theme:light
     let mut take = |flag: &str| -> Option<String> {
         let i = args.iter().position(|a| a == flag)?;
         let value = if i + 1 < args.len() { Some(args.remove(i + 1)) } else { None };
@@ -49,6 +49,8 @@ fn main() -> eframe::Result<()> {
     };
     let then = take("--then");
     let show = take("--show");
+    // ... --shot <file.png>   save a picture of the window once it has settled, then close
+    let shot = take("--shot");
     let open = match args.as_slice() {
         [flag, folder] if flag == "--demo" || flag == "--demo-coupled" => {
             let folder = std::path::PathBuf::from(folder);
@@ -66,11 +68,16 @@ fn main() -> eframe::Result<()> {
         _ => None,
     }
     .filter(|p| p.is_dir());
+    let mut viewport = egui::ViewportBuilder::default().with_title("Dustbench").with_inner_size([1480.0, 900.0]).with_min_inner_size([1000.0, 640.0]);
+    if shot.is_some() {
+        // a picture run should not take the keyboard from whatever is in use
+        viewport = viewport.with_inner_size([1400.0, 860.0]).with_active(false);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("Dustbench").with_inner_size([1480.0, 900.0]).with_min_inner_size([1000.0, 640.0]),
+        viewport,
         depth_buffer: 24,
         multisampling: 4,
         ..Default::default()
     };
-    eframe::run_native("Dustbench", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, open, then, show)))))
+    eframe::run_native("Dustbench", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, open, then, show, shot)))))
 }

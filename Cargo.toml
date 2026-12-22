@@ -17,6 +17,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = "0.18"
 hdf5-pure = "0.48"
+# already built as part of eframe; used directly for --shot pictures
+png = "0.18"
 
 [profile.dev]
 opt-level = 1

@@ -141,7 +141,12 @@ impl App {
             }
 
             if self.p.runner.mode == RunMode::Wsl {
-                egui::CollapsingHeader::new("Set up DUST in WSL (once)").default_open(self.check.iter().any(|c| c.status == Status::Bad)).show(ui, |ui| {
+                egui::CollapsingHeader::new("Set up DUST in WSL by hand (once)").default_open(self.check.iter().any(|c| c.status == Status::Bad)).show(ui, |ui| {
+                    ui.label(theme::muted(
+                        "One way of several. 'Install dependencies' under Updates does these steps for you, and any distribution or build of DUST works: \
+                         name the distribution above, and your own program names or paths under 'Own programs and environment'.",
+                    ));
+                    ui.add_space(4.0);
                     ui.label("1. Install WSL with Ubuntu 22.04. In PowerShell opened as administrator:");
                     widgets::command(ui, "wsl --install -d Ubuntu-22.04");
                     ui.label(theme::muted("Restart Windows when asked, then start Ubuntu once from the Start menu and choose a user name and password."));
@@ -158,6 +163,14 @@ impl App {
                     ui.label("3. Come back here and click Test connection.");
                 });
             }
+
+            theme::section(ui, "Preprocessor file");
+            form(ui, "pre_form", |ui| {
+                row(ui, "Geometry file", "The file dust_pre writes and the solver reads (file_name in dust_pre.in, geometry_file in dust.in)", |ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.p.pre_output).desired_width(260.0));
+                });
+            });
+            extra_lines(ui, "pre_extra", "Anything dust_pre accepts that has no field in the program, written to dust_pre.in as typed.", &mut self.p.pre_extra);
 
             self.updates_section(ui);
 
@@ -394,6 +407,7 @@ impl App {
                 let mut parents: Vec<String> = self.p.ref_tags();
                 parents.retain(|t| *t != old_tag);
                 reference_editor(ui, &mut self.p.references[i], &parents, &mut self.rot_axis, &mut self.rot_deg);
+                extra_lines(ui, "ref_extra", "Anything DUST accepts that has no field here, written into this frame's entry in References.in as typed.", &mut self.p.references[i].extra);
                 // a renamed frame keeps its components and children
                 let new_tag = self.p.references[i].tag.clone();
                 if new_tag != old_tag && !new_tag.is_empty() && new_tag != "0" && self.p.references.iter().filter(|r| r.tag == new_tag).count() == 1 {
@@ -442,19 +456,37 @@ impl App {
                         });
                     });
                 }
-                egui::CollapsingHeader::new(egui::RichText::new("Extra lines").strong()).show(ui, |ui| {
-                    ui.label(theme::muted("Keywords the GUI has no field for, written to dust.in as they are: one 'keyword = value' per line."));
-                    let mut text: String = self.p.sim_extra.iter().map(|(k, v)| format!("{k} = {v}\n")).collect();
-                    if ui.add(egui::TextEdit::multiline(&mut text).code_editor().desired_rows(4).desired_width(f32::INFINITY)).changed() {
-                        self.p.sim_extra = key_values(&text);
-                    }
-                });
+                extra_lines(ui, "sim_extra", "Anything DUST accepts that has no field here, written to dust.in as typed: one 'keyword = value' per line. A keyword set both here and above is written twice; DUST reads the first.", &mut self.p.sim_extra);
             });
         });
     }
 }
 
-fn key_values(text: &str) -> Vec<(String, String)> {
+/// A collapsible box for the user's own input lines. While it has the keyboard the
+/// text stays exactly as typed; it is tidied into 'keyword = value' lines afterwards.
+pub(crate) fn extra_lines(ui: &mut Ui, id: &str, note: &str, items: &mut Vec<(String, String)>) {
+    extra_lines_titled(ui, "Extra lines", id, note, items);
+}
+
+pub(crate) fn extra_lines_titled(ui: &mut Ui, title: &str, id: &str, note: &str, items: &mut Vec<(String, String)>) {
+    egui::CollapsingHeader::new(title).id_salt(id).default_open(!items.is_empty()).show(ui, |ui| {
+        ui.label(theme::muted(note));
+        let key = ui.make_persistent_id((id, "buffer"));
+        let shown: String = items.iter().map(|(k, v)| if v.is_empty() { format!("{k}\n") } else { format!("{k} = {v}\n") }).collect();
+        let mut text = ui.data_mut(|d| d.get_temp::<String>(key)).unwrap_or(shown);
+        let r = ui.add(egui::TextEdit::multiline(&mut text).code_editor().desired_rows(3).desired_width(f32::INFINITY));
+        if r.changed() {
+            *items = key_values(&text);
+        }
+        if r.has_focus() {
+            ui.data_mut(|d| d.insert_temp(key, text));
+        } else {
+            ui.data_mut(|d| d.remove::<String>(key));
+        }
+    });
+}
+
+pub(crate) fn key_values(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|l| {
             let l = l.trim();
@@ -700,13 +732,7 @@ fn component_editor(ui: &mut Ui, c: &mut Component, tags: &[String]) -> Option<P
         });
     }
 
-    egui::CollapsingHeader::new("Extra lines").id_salt("comp_extra").show(ui, |ui| {
-        ui.label(theme::muted("Keywords the GUI has no field for, written to this component's file as they are."));
-        let mut text: String = c.extra.iter().map(|(k, v)| format!("{k} = {v}\n")).collect();
-        if ui.add(egui::TextEdit::multiline(&mut text).code_editor().desired_rows(3).desired_width(f32::INFINITY)).changed() {
-            c.extra = key_values(&text);
-        }
-    });
+    extra_lines(ui, "comp_extra", "Anything DUST accepts that has no field here, written to this component's file as typed. Blocks work too, for example a hinge: 'hinge = {', its lines, then '}'.", &mut c.extra);
     pick
 }
 

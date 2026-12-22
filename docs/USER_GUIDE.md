@@ -52,8 +52,32 @@ Choose "Demo" on the Project page to run everything with the built-in stand-in. 
 1. Start Dustbench. A rectangular wing is already loaded.
 2. On Project, click "Save to folder…" and pick an empty folder. Choose how DUST is run.
 3. Look at the wing on Geometry & mesh. Drag to turn the view, scroll to zoom.
-4. On Run, click "Run all". The preprocessor, solver and post-processor run one after another. The log, a progress bar, the load history and a 3D view update while the solver works.
+4. Click Run All on the ribbon, or press F5. The preprocessor, solver and post-processor run one after another. The log, a progress bar, the load history and a 3D view update while the solver works.
 5. On Results, read the averaged loads and coefficients, play the flow field back, and open the files the post-processor wrote.
+
+### 3.1 The window
+
+The ribbon across the top holds the commands, grouped on six tabs:
+
+| Tab | What is on it |
+|---|---|
+| Home | new, open, save, write inputs, run all, stop, and shortcuts to the results |
+| Model | the set-up pages, the input check and writing the input files |
+| Analysis | each run stage on its own, the live view, and sweeps |
+| Results | loads, flow, dynamics, files, and the sweep plots |
+| View | light or dark colours, and the project folder |
+| Learn | the guide by chapter, the online guide, updates and the DUST set-up |
+
+The Workflow list on the left holds the same pages in the order a case is built: set-up, solve, review. The bar at the bottom shows the last message, run progress, and how DUST is being run.
+
+Dustbench starts in a dark theme with a true-black background. View, Light or Dark switches; the choice is remembered.
+
+| Key | Does |
+|---|---|
+| F5 | run all stages |
+| F1 | open this guide |
+| Ctrl+S | save the project |
+| Ctrl+O | open a project folder |
 
 ## 4. The pages
 
@@ -61,7 +85,9 @@ Choose "Demo" on the Project page to run everything with the built-in stand-in. 
 
 Name and folder of the project, templates, how DUST is run, the update check and the dependency set-up, and a list of problems the program can see in the inputs. A project is a folder: the settings are kept there in `project.dustbench.json` and DUST's files are written next to it. Changes are saved automatically a moment after you make them.
 
-"Open folder…" also opens a folder that holds a hand-written DUST case. Dustbench reads what it understands and lists what it could not keep. The first time it overwrites a hand-written input file it copies the original to `inputs_before_gui`.
+Opening a folder that holds a hand-written DUST case imports it. Keywords and whole blocks that have no form in Dustbench (hinges, for example) are kept as they are under "Extra lines" and written back unchanged; the Project page lists them. The first time Dustbench overwrites a hand-written input file it copies the original to `inputs_before_gui`.
+
+"Own programs and environment" (shown for WSL and native runs) sets the name or full path of each of the three DUST programs, a command line run before every stage in WSL (to load modules or a Python environment), and environment variables. Leave them empty for the usual `dust_pre`, `dust` and `dust_post`.
 
 ### 4.2 Geometry & mesh
 
@@ -92,6 +118,8 @@ Couples the case to MBDyn. Tick the components the structure moves, then choose 
 
 The panel on the right shows every file the coupling adds. Section 7.10 explains the coupling.
 
+Under "Own files" you can name your own preCICE configuration and your own run script. Dustbench then uses them and never writes or overwrites them; left empty, it writes `precice-config.xml` and `run_coupled.py` itself.
+
 ### 4.6 Run
 
 "Run all", or each stage on its own, and Stop. While the solver runs you see its output, the step count with a time estimate, total force and moment against time, a convergence curve and the flow in 3D. With the coupling on, the solver stage starts DUST, MBDyn and the adapter together.
@@ -113,9 +141,40 @@ The list of `dust_post` analyses: integral loads, visualisation files, sectional
 
 Runs the case at a series of angles of attack, sideslip angles or speeds, each as its own DUST case in a subfolder of `sweep`. The results are the lift curve, the drag polar, the moment curves, the span loading, and a summary of static stability: lift-curve slope, static margin, neutral point, weathercock stability and dihedral effect. Section 7.8 has the definitions.
 
+"Axes of the model" tells the sweep how your model is laid out: the direction the air moves at zero angles, and which way is up. The defaults are DUST's usual x downstream and z up. A model built another way (nose along −y, or z down) needs only these two directions changed; angles, coefficients and the neutral point then follow them.
+
 ### 4.10 Guide
 
 This document.
+
+### 4.11 Settings the forms do not cover
+
+The forms cover the common options, not every one DUST has. Nothing is out of reach because of that:
+
+| Where | What you can add |
+|---|---|
+| Project, Preprocessor file, Extra lines | lines for `dust_pre.in` |
+| Geometry & mesh, Extra lines | lines for that component's file, whole blocks such as hinges included |
+| Reference frames, Extra lines | lines for that frame's entry in `References.in` |
+| Solver settings, Extra lines | lines for `dust.in` |
+| Post-processing, Extra lines | lines inside one analysis, or, at the bottom, for the whole file |
+
+Lines are written exactly as typed, one `keyword = value` per line. A block is typed the way DUST reads it: `name = {`, its lines, then `}`. The preview on each page shows the file as it will be written. Dustbench does not check these lines; DUST does when it reads them.
+
+The rest of the set-up is open in the same way: the WSL distribution, the folder, name or full path of each DUST program, a command run before each stage and environment variables (Project); the Python, MBDyn, adapter folder, preCICE file and run script of a coupled run (Structure & coupling); the reference values and moment point (Results); and the axes, ranges and fitting range of a sweep (Sweeps & stability).
+
+### 4.12 Starting from the command line
+
+```
+dustbench <folder>                  open that project folder
+dustbench --demo <folder>           make the wing template there in demo mode, and open it
+dustbench --demo-coupled <folder>   the same with the pitch–heave template
+dustbench --version
+   ... --then run | sweep           start a full run, or the sweep, at once
+   ... --show <view>[,<view>]       open on a view: page:<name>, results:<tab>, ribbon:<tab>,
+                                    study:<tab number>, guide:<heading>, new, theme:light
+   ... --shot <file.png>            save a picture of the window once any run has ended, then close
+```
 
 ## 5. Workflows
 
@@ -248,6 +307,8 @@ U_inf  =  U · ( cos α cos β,  −sin β,  sin α cos β )
 
 so positive α brings the flow from below and positive β from the right. Lift is measured along `(−sin α, 0, cos α)`.
 
+These formulas are written for x downstream and z up. With other axes set on the Sweeps page, read x as your wind direction, z as your up direction and y as the direction to the right that completes them: the free stream is `U (cos α cos β · x̂ − sin β · ŷ + sin α cos β · ẑ)`, forces and moments are taken along those three directions, and the span loading is collected along ŷ. Each element's force is shared among the strips its own span covers, so the curve does not depend on how the mesh lines up with the strips.
+
 Drag deserves a warning. Panels and vortex lattices give induced drag only, the drag due to lift. Friction and pressure drag of the boundary layer are absent. Only lifting-line components with tables include profile drag. Absolute drag and L/D from a panel model are therefore optimistic; differences between configurations are more reliable than the values.
 
 ### 7.8 Static stability
@@ -366,7 +427,8 @@ So that it can never be mistaken for a solver, here is all of it. Surface pressu
 - Moments summed by Dustbench omit lifting-line section moments (section 7.7).
 - The mesh preview is Dustbench's own reconstruction; the mesh `dust_pre` wrote is the truth and can be shown once it exists. Rotor blade previews are approximate and hinges are not shown.
 - Visualisation (VTK) files are for ParaView; Dustbench does not display them.
-- Imported hand-written cases keep unknown keywords, but nested blocks such as hinges are not imported.
+- Imported hand-written cases keep keywords and blocks that have no form (hinges, for example) as extra lines. They are written back unchanged but are not shown in the 3D preview, and Dustbench does not check them.
+- Whatever you type under Extra lines, and your own preCICE file or run script, are yours: Dustbench passes them on without checking them.
 
 ## 9. Updates
 

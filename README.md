@@ -4,6 +4,12 @@ A Windows workbench for [DUST](https://www.dust.polimi.it), the open-source mid-
 
 Dustbench is an independent front end. It is not part of DUST and is not affiliated with its authors.
 
+![The Run page during a run: load histories, convergence, the flow in 3D and the solver log](docs/img/run.png)
+
+The pictures on this page were made with the built-in demo solver, so the numbers in them are synthetic.
+
+Guide: <https://bennygodwinm.github.io/dustbench/USER_GUIDE.html>
+
 ## What it does
 
 | Area | What you get |
@@ -16,6 +22,12 @@ Dustbench is an independent front end. It is not part of DUST and is not affilia
 | Dynamics | Coupling to MBDyn through preCICE: a built-in rigid body on springs or your own MBDyn model; motion histories; frequency, damping ratio and a stability verdict fitted to the response |
 | Guide | A full user guide with the theory, inside the program and in [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
 | Updates | Checks this repository's GitHub releases and downloads the installer on request |
+| Your own set-up | Nothing is fixed to one configuration: any WSL distribution, your own program names or paths, a command and environment variables for each run, your own model axes for sweeps, your own preCICE file and run script, and free "extra lines" for every DUST input file, so options without a form can still be written |
+
+| | |
+|---|---|
+| ![Sweep summary with static-stability numbers](docs/img/sweep-summary.png) | ![Dynamics and stability of a coupled run](docs/img/dynamics.png) |
+| ![Structure and coupling page](docs/img/coupling.png) | ![Light theme](docs/img/light.png) |
 
 ## Install
 
@@ -38,7 +50,7 @@ Runs coupled to MBDyn additionally need DUST built with `-DWITH_PRECICE=ON` (the
 Tested on the development PC, which has neither WSL nor DUST:
 
 - The unit tests (`.\dev.ps1 test`): input-file writers and round trips, the mesher, result reading, load summation, the sweep derivatives, the frequency-and-damping fit, the rigid-body dynamics, the generated coupling files, the update check's parsing.
-- Every page of the GUI by hand, with the demo solver.
+- Every page of the GUI with the demo solver, by looking at pictures the program takes of itself (`--shot`).
 
 Not tested, because it needs software that PC does not have:
 
@@ -49,7 +61,7 @@ Not tested, because it needs software that PC does not have:
 
 Treat a first real run as a test of the tool as much as of your case, and please report what breaks.
 
-Known limits: sums of moments omit lifting-line section moments; rotor blade previews are approximate and hinges are not shown; visualisation (VTK) output is for ParaView, not shown in the program; nested blocks such as hinges are not imported from hand-written cases.
+Known limits: sums of moments omit lifting-line section moments; rotor blade previews are approximate and hinges are not shown; visualisation (VTK) output is for ParaView, not shown in the program; blocks without a form (hinges, for example) are carried through as extra lines, unchecked and not drawn.
 
 ## Build from source
 

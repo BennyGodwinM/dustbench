@@ -8,7 +8,7 @@
 //! below, positive b from the right.
 
 use crate::dustio;
-use crate::mesher::{add, dot, quad_center, scale, P3};
+use crate::mesher::{add, cross, dot, norm, scale, P3};
 use crate::model::Project;
 use crate::results;
 use crate::schema::Val;
@@ -62,6 +62,11 @@ pub struct Study {
     /// angle-of-attack range the straight lines are fitted over [deg]; equal = whole sweep
     pub fit_from: f64,
     pub fit_to: f64,
+    /// Direction the air moves at zero angle of attack and sideslip. With `up_axis` it
+    /// fixes what the angles mean; the defaults are DUST's usual x downstream, z up.
+    pub wind_axis: [f64; 3],
+    /// The direction lift points at zero angle of attack.
+    pub up_axis: [f64; 3],
 }
 impl Default for Study {
     fn default() -> Self {
@@ -75,6 +80,8 @@ impl Default for Study {
             avg_fraction: 0.3,
             fit_from: 0.0,
             fit_to: 0.0,
+            wind_axis: [1.0, 0.0, 0.0],
+            up_axis: [0.0, 0.0, 1.0],
         }
     }
 }
@@ -122,15 +129,55 @@ pub fn label(pt: &Point) -> String {
     format!("a{}_b{}_u{:.2}", angle(pt.alpha), angle(pt.beta), pt.speed)
 }
 
-/// Unit vectors of the flow, the lift direction and the body axes used for coefficients.
-pub fn flow_dir(alpha_deg: f64, beta_deg: f64) -> P3 {
+/// The axes the angles and coefficients are measured in: `x` downstream at
+/// zero angles, `z` up, `y` to the right (starboard), all unit vectors.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Axes {
+    pub x: P3,
+    pub y: P3,
+    pub z: P3,
+}
+impl Default for Axes {
+    fn default() -> Self {
+        Axes { x: [1.0, 0.0, 0.0], y: [0.0, 1.0, 0.0], z: [0.0, 0.0, 1.0] }
+    }
+}
+
+/// The study's axes from its two directions. The up direction is squared up
+/// against the wind direction; directions that cannot make a frame (zero, or
+/// parallel) fall back to x downstream, z up.
+pub fn axes(s: &Study) -> Axes {
+    let nx = norm(s.wind_axis);
+    if !(nx > 1e-9) {
+        return Axes::default();
+    }
+    let x = scale(s.wind_axis, 1.0 / nx);
+    let z = add(s.up_axis, scale(x, -dot(s.up_axis, x)));
+    let nz = norm(z);
+    if !(nz > 1e-9) {
+        return Axes::default();
+    }
+    let z = scale(z, 1.0 / nz);
+    Axes { x, y: cross(z, x), z }
+}
+
+/// False when the two directions cannot make a frame and the default is used.
+pub fn norm_ok(s: &Study) -> bool {
+    let nx = norm(s.wind_axis);
+    nx > 1e-9 && norm(add(s.up_axis, scale(s.wind_axis, -dot(s.up_axis, s.wind_axis) / (nx * nx)))) > 1e-9
+}
+
+/// Unit vector of the free stream: angle of attack turns it towards `z`,
+/// positive sideslip brings it from the right.
+pub fn flow_dir(ax: &Axes, alpha_deg: f64, beta_deg: f64) -> P3 {
     let (sa, ca) = alpha_deg.to_radians().sin_cos();
     let (sb, cb) = beta_deg.to_radians().sin_cos();
-    [ca * cb, -sb, sa * cb]
+    add(add(scale(ax.x, ca * cb), scale(ax.y, -sb)), scale(ax.z, sa * cb))
 }
-pub fn lift_dir(alpha_deg: f64) -> P3 {
+/// Unit vector lift is measured along: square to the stream, in the plane of symmetry.
+pub fn lift_dir(ax: &Axes, alpha_deg: f64) -> P3 {
     let (sa, ca) = alpha_deg.to_radians().sin_cos();
-    [-sa, 0.0, ca]
+    add(scale(ax.x, -sa), scale(ax.z, ca))
 }
 
 fn up(file: &str) -> String {
@@ -146,7 +193,7 @@ fn up(file: &str) -> String {
 pub fn case_for(p: &Project, pt: &Point) -> Project {
     let mut c = p.clone();
     c.path = Some(p.path.clone().unwrap_or_default().join(DIR).join(label(pt)));
-    c.set("u_inf", Val::Vec(scale(flow_dir(pt.alpha, pt.beta), pt.speed).to_vec()));
+    c.set("u_inf", Val::Vec(scale(flow_dir(&axes(&p.study), pt.alpha, pt.beta), pt.speed).to_vec()));
     if p.real("u_ref").is_some_and(|v| v > 0.0) {
         c.set("u_ref", Val::Real(pt.speed));
     }
@@ -195,8 +242,30 @@ pub struct Row {
     pub demo: bool,
 }
 
-const BINS: usize = 32;
+/// Where an element starts and ends along the span direction.
+fn span_extent(m: &crate::mesher::Mesh, q: &[u32; 4], y: P3) -> (f64, f64) {
+    let n = if q[3] == crate::mesher::NO_VERT { 3 } else { 4 };
+    q[..n].iter().map(|v| dot(m.points[*v as usize], y)).fold((f64::MAX, f64::MIN), |(lo, hi), s| (lo.min(s), hi.max(s)))
+}
 
+/// Add `value`, which acts between `a` and `b`, to equal strips covering
+/// `lo..hi`, each strip getting the share of `a..b` that lies inside it.
+fn spread(bins: &mut [f64], lo: f64, hi: f64, a: f64, b: f64, value: f64) {
+    let n = bins.len();
+    let w = (hi - lo) / n as f64;
+    let strip = |s: f64| (((s - lo) / w).floor().max(0.0) as usize).min(n - 1);
+    if b - a <= 1e-9 * (hi - lo) {
+        bins[strip(0.5 * (a + b))] += value;
+        return;
+    }
+    for k in strip(a)..=strip(b) {
+        let (left, right) = (lo + k as f64 * w, lo + (k + 1) as f64 * w);
+        let inside = (b.min(right) - a.max(left)).max(0.0);
+        bins[k] += value * inside / (b - a);
+    }
+}
+
+const BINS: usize = 32;
 /// Average the last part of a finished sweep run into coefficients.
 pub fn evaluate(case: &Project, base: &Project, pt: &Point) -> Result<Row, String> {
     let files = dustio::result_files(case);
@@ -214,7 +283,8 @@ pub fn evaluate(case: &Project, base: &Project, pt: &Point) -> Result<Row, Strin
     if !(q > 0.0 && rv.s_ref > 0.0 && rv.c_ref > 0.0 && rv.b_ref > 0.0) {
         return Err("reference area, chord and span must be positive (Results page), and the speed above zero".into());
     }
-    let (d_hat, l_hat) = (flow_dir(pt.alpha, pt.beta), lift_dir(pt.alpha));
+    let ax = axes(&base.study);
+    let (d_hat, l_hat) = (flow_dir(&ax, pt.alpha, pt.beta), lift_dir(&ax, pt.alpha));
 
     let mut sum = [0.0f64; 6];
     let mut cls = vec![];
@@ -225,23 +295,23 @@ pub fn evaluate(case: &Project, base: &Project, pt: &Point) -> Result<Row, Strin
         let fr = results::read_frame(path, *idx, false)?;
         let s = results::loads(&fr, &geo, rv.moment_point);
         let (f, m) = (s.total.f, s.total.m);
-        let row = [dot(f, l_hat), dot(f, d_hat), f[1], -m[0], m[1], -m[2]];
+        let row = [dot(f, l_hat), dot(f, d_hat), dot(f, ax.y), -dot(m, ax.x), dot(m, ax.y), -dot(m, ax.z)];
         for k in 0..6 {
             sum[k] += row[k];
         }
         cls.push(row[0] / (q * rv.s_ref));
-        // spanwise loading
+        // spanwise loading: each element's lift is spread over the strips its own
+        // span covers, so the curve does not depend on how strips and panels line up
         let meshes: Vec<_> = (0..fr.comps.len()).map(|i| results::comp_mesh(&fr, &geo, i)).collect();
-        let centres: Vec<Vec<P3>> = meshes.iter().map(|m| m.as_ref().map(|m| m.quads.iter().map(|q| quad_center(m, q)).collect()).unwrap_or_default()).collect();
+        let extents: Vec<Vec<(f64, f64)>> = meshes.iter().map(|m| m.as_ref().map(|m| m.quads.iter().map(|q| span_extent(m, q, ax.y)).collect()).unwrap_or_default()).collect();
         let (lo, hi) = *y_range.get_or_insert_with(|| {
-            let ys = centres.iter().flatten().map(|c| c[1]);
-            (ys.clone().fold(f64::MAX, f64::min), ys.fold(f64::MIN, f64::max))
+            let all = extents.iter().flatten();
+            (all.clone().map(|e| e.0).fold(f64::MAX, f64::min), all.map(|e| e.1).fold(f64::MIN, f64::max))
         });
         if hi > lo {
-            for (c, cs) in fr.comps.iter().zip(&centres) {
-                for (df, centre) in c.df.iter().zip(cs) {
-                    let k = (((centre[1] - lo) / (hi - lo) * BINS as f64) as usize).min(BINS - 1);
-                    bins[k] += dot(*df, l_hat);
+            for (c, es) in fr.comps.iter().zip(&extents) {
+                for (df, (a, b)) in c.df.iter().zip(es) {
+                    spread(&mut bins, lo, hi, *a, *b, dot(*df, l_hat));
                 }
             }
         }
@@ -414,7 +484,7 @@ pub fn derive(rows: &[Row], p: &Project) -> Derived {
                 d.cm0 = Some(cm.intercept + cm.slope * a0);
                 let margin = -cm.slope / cl.slope;
                 d.static_margin = Some(margin);
-                d.x_np = Some(rv.moment_point[0] + margin * rv.c_ref);
+                d.x_np = Some(dot(rv.moment_point, axes(&p.study).x) + margin * rv.c_ref);
             }
         }
         if let Some(polar) = fit_line(&lin.iter().map(|r| (r.cl * r.cl, r.cd)).collect::<Vec<_>>()) {
@@ -447,13 +517,29 @@ pub fn derive(rows: &[Row], p: &Project) -> Derived {
 /// next to the conventions it follows.
 #[allow(dead_code)]
 pub fn force_from(cl: f64, cd: f64, q_s: f64, alpha_deg: f64, beta_deg: f64) -> P3 {
-    add(scale(lift_dir(alpha_deg), cl * q_s), scale(flow_dir(alpha_deg, beta_deg), cd * q_s))
+    add(scale(lift_dir(&Axes::default(), alpha_deg), cl * q_s), scale(flow_dir(&Axes::default(), alpha_deg, beta_deg), cd * q_s))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::{template_wing, RunMode};
+
+    #[test]
+    fn spread_keeps_the_total_and_leaves_no_gaps() {
+        // 5 wide panels over 32 strips: every strip gets its share, the sum is kept
+        let mut bins = vec![0.0; 32];
+        for k in 0..5 {
+            spread(&mut bins, -4.0, 4.0, -4.0 + 1.6 * k as f64, -4.0 + 1.6 * (k + 1) as f64, 10.0);
+        }
+        assert!((bins.iter().sum::<f64>() - 50.0).abs() < 1e-9);
+        assert!(bins.iter().all(|b| (b - 50.0 / 32.0).abs() < 1e-9), "{bins:?}");
+        // a panel with no width, and one that pokes past the end, still lose nothing
+        let mut bins = vec![0.0; 4];
+        spread(&mut bins, 0.0, 4.0, 2.5, 2.5, 3.0);
+        spread(&mut bins, 0.0, 4.0, 3.5, 4.0, 1.0);
+        assert_eq!(bins, vec![0.0, 0.0, 3.0, 1.0]);
+    }
 
     #[test]
     fn points_do_not_repeat() {
@@ -471,7 +557,16 @@ mod tests {
     #[test]
     fn free_stream_and_lift_are_perpendicular() {
         for (a, b) in [(0.0, 0.0), (5.0, 0.0), (8.0, -6.0), (-3.0, 10.0)] {
-            let (d, l) = (flow_dir(a, b), lift_dir(a));
+            // a model built nose along -y with z down: wind along +y, up is -z
+        let s = Study { wind_axis: [0.0, 3.0, 0.0], up_axis: [0.0, 0.4, -2.0], ..Default::default() };
+        let ax = axes(&s);
+        assert_eq!((ax.x, ax.z), ([0.0, 1.0, 0.0], [0.0, 0.0, -1.0]));
+        assert!(dot(ax.y, [1.0, 0.0, 0.0]).abs() > 0.999 && dot(cross(ax.x, ax.y), ax.z) > 0.999, "right-handed: {ax:?}");
+        let up10 = flow_dir(&ax, 10.0, 0.0);
+        assert!(up10[2] < 0.0 && up10[1] > 0.9 && dot(up10, lift_dir(&ax, 10.0)).abs() < 1e-12);
+        assert_eq!(axes(&Study { wind_axis: [0.0; 3], ..Default::default() }), Axes::default());
+        assert_eq!(axes(&Study { up_axis: [2.0, 0.0, 0.0], ..Default::default() }), Axes::default());
+        let (d, l) = (flow_dir(&Axes::default(), a, b), lift_dir(&Axes::default(), a));
             assert!((dot(d, d) - 1.0).abs() < 1e-12 && (dot(l, l) - 1.0).abs() < 1e-12);
             // exactly perpendicular without sideslip; sideslip leaves the lift axis in the symmetry plane
             assert!(dot(d, l).abs() < 1e-12, "{a} {b}");
