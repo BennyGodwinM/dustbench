@@ -312,6 +312,10 @@ except Exception as problem:
 
 try:
     mbd = MBDynInterface()
+    # the adapter takes the coupling nodes from mbd.rr, which only this call sets
+    # (DUST's own utils/adapter/run_precice.py does the same)
+    if hasattr(mbd, "refConfigNodes"):
+        mbd.refConfigNodes()
     mbd.initialize(path=sock, verbose=1, nnodes=NNODES, accels=1, dumpAuxFile=True, dumpAuxFilen="./nnodes.dat")
     adapter = MBDynAdapter(mbd, config_file_name=PRECICE_FILE)
     say(" [coupling] coupled simulation running")
@@ -1063,6 +1067,9 @@ mod tests {
         assert!(names(&p).contains(&PRECICE_FILE.to_string()) && names(&p).contains(&RUN_SCRIPT.to_string()));
         assert_eq!(solver_lines(&p)[0].1, "./precice-config.xml");
         assert!(run_script(&p).contains("PRECICE_FILE = \"./precice-config.xml\""));
+        // the adapter needs the nodes read before it is created
+        let s = run_script(&p);
+        assert!(s.find("mbd.refConfigNodes()").unwrap() < s.find("MBDynAdapter(mbd").unwrap());
 
         p.coupling.precice_file = "setup\\my-precice.xml".into();
         assert!(!names(&p).contains(&PRECICE_FILE.to_string()) && names(&p).contains(&RUN_SCRIPT.to_string()));
