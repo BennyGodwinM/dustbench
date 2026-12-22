@@ -4,11 +4,15 @@
 #
 # The release carries Dustbench-<version>-setup.exe (what the in-app update
 # check downloads) and a zip with the plain program and the script installer.
+#
+# Started by hand (Actions, release, Run workflow) it is a rehearsal: the same
+# build, tests and installer, kept as a build artifact, and nothing is published.
 name: release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -23,14 +27,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Version from the tag
+      - name: Version
         id: v
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
           $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          if ($version -ne $cargo) { throw "Tag v$version does not match Cargo.toml version $cargo" }
-          "version=$version" >> $env:GITHUB_OUTPUT
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $version = "${{ github.ref_name }}".TrimStart('v')
+            if ($version -ne $cargo) { throw "Tag v$version does not match Cargo.toml version $cargo" }
+          }
+          "version=$cargo" >> $env:GITHUB_OUTPUT
 
       - name: Rust toolchain
         run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
@@ -47,7 +53,7 @@ jobs:
           $stage = "dist\stage"
           New-Item -ItemType Directory -Force "$stage\setup" | Out-Null
           Copy-Item target\release\dustbench.exe $stage
-          Copy-Item docs\USER_GUIDE.md, README.md $stage
+          Copy-Item docs\USER_GUIDE.md, README.md, LICENSE $stage
           Copy-Item installer\install-deps.ps1, installer\setup-wsl.sh "$stage\setup"
           Copy-Item installer\install.ps1, installer\Install.cmd $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "dist\Dustbench-${{ steps.v.outputs.version }}-windows.zip"
@@ -59,7 +65,25 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.v.outputs.version }}" "/DSourceDir=..\dist\stage" installer\dustbench.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 
+      - name: Check the installed program starts
+        shell: pwsh
+        run: |
+          $out = & dist\stage\dustbench.exe --version | Select-Object -First 1
+          if ($out -ne "Dustbench ${{ steps.v.outputs.version }}") { throw "unexpected version output: '$out'" }
+          if (-not (Test-Path "dist\Dustbench-${{ steps.v.outputs.version }}-setup.exe")) { throw "the setup file was not built" }
+
+      - name: Keep the files of a rehearsal
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dustbench-${{ steps.v.outputs.version }}-rehearsal
+          path: |
+            dist/Dustbench-${{ steps.v.outputs.version }}-setup.exe
+            dist/Dustbench-${{ steps.v.outputs.version }}-windows.zip
+          retention-days: 7
+
       - name: Publish release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh

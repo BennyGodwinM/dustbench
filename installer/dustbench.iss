@@ -44,6 +44,7 @@ Name: "depscoupled"; Description: "Include preCICE and MBDyn for coupled runs (l
 Source: "{#SourceDir}\dustbench.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\USER_GUIDE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\setup\install-deps.ps1"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "{#SourceDir}\setup\setup-wsl.sh"; DestDir: "{app}\setup"; Flags: ignoreversion
 

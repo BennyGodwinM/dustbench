@@ -54,7 +54,7 @@ Stop-Running
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $InstallDir "setup") | Out-Null
 Copy-Item $exe $InstallDir -Force
-foreach ($doc in "USER_GUIDE.md", "README.md") {
+foreach ($doc in "USER_GUIDE.md", "README.md", "LICENSE") {
     if (Test-Path (Join-Path $source $doc)) { Copy-Item (Join-Path $source $doc) $InstallDir -Force }
 }
 foreach ($file in "install-deps.ps1", "setup-wsl.sh") {

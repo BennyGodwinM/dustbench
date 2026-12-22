@@ -38,7 +38,7 @@ try {
                 New-Item -ItemType Directory -Force "$stage\setup" | Out-Null
                 Copy-Item "$target\release\dustbench.exe" $stage
                 Copy-Item "$target\release\dustbench.exe" "dist\dustbench.exe" -Force
-                Copy-Item docs\USER_GUIDE.md, README.md $stage
+                Copy-Item docs\USER_GUIDE.md, README.md, LICENSE $stage
                 Copy-Item installer\install-deps.ps1, installer\setup-wsl.sh "$stage\setup"
                 Copy-Item installer\install.ps1, installer\Install.cmd $stage
                 $zip = "dist\Dustbench-$version-windows.zip"
