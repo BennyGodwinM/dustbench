@@ -51,6 +51,10 @@ UninstallDisplayIcon={app}\dustbench.ico
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Messages]
+; the window title names the version too
+SetupWindowTitle=Setup - %1 {#AppVersion}
+
 [Tasks]
 Name: "desktopicon"; Description: "Desktop shortcut"; GroupDescription: "Shortcuts"; Flags: unchecked
 Name: "deps"; Description: "Set up WSL and DUST (asks before each download)"; GroupDescription: "DUST solver (optional)"; Flags: unchecked
