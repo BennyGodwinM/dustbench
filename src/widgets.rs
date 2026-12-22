@@ -3,7 +3,7 @@
 
 use crate::theme;
 use eframe::egui::{self, Color32, Ui};
-use egui_plot::{Corner, HLine, Legend, Line, Plot, PlotPoints, VLine};
+use egui_plot::{AxisHints, GridInput, GridMark, HLine, Line, Plot, PlotPoints, VLine};
 use std::path::Path;
 
 /// Number field: drag to change, click to type. Step follows the value's size.
@@ -101,6 +101,8 @@ impl Series {
 }
 
 pub struct PlotOpts<'a> {
+    /// Heading put on the legend's row; empty when the caller draws its own.
+    pub title: &'a str,
     pub height: f32,
     pub x_label: &'a str,
     pub y_label: &'a str,
@@ -112,32 +114,125 @@ pub struct PlotOpts<'a> {
 
 impl Default for PlotOpts<'_> {
     fn default() -> Self {
-        PlotOpts { height: 190.0, x_label: "time [s]", y_label: "", log_y: false, mark_x: None, zero_line: false }
+        PlotOpts { title: "", height: 190.0, x_label: "time [s]", y_label: "", log_y: false, mark_x: None, zero_line: false }
     }
 }
 
-/// Line chart: one y axis, 2 px lines, legend only for two or more series,
+/// "1 component", "3 components".
+pub fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The largest of 1, 2, 5 × a power of ten that is not above `x`.
+fn nice_step(x: f64) -> f64 {
+    let unit = 10f64.powf(x.log10().floor());
+    let m = x / unit;
+    unit * if m >= 5.0 { 5.0 } else if m >= 2.0 { 2.0 } else { 1.0 }
+}
+
+/// y grid lines for a linear axis: at least three inside the visible range.
+fn linear_marks(input: GridInput) -> Vec<GridMark> {
+    let (lo, hi) = input.bounds;
+    let range = hi - lo;
+    if !range.is_finite() || range <= 0.0 {
+        return Vec::new();
+    }
+    let step = nice_step(range / 3.0);
+    let (first, last) = ((lo / step).ceil() as i64, (hi / step).floor() as i64);
+    (first..=last).map(|i| GridMark { value: i as f64 * step, step_size: step }).collect()
+}
+
+/// The same for an axis whose values are log10: round numbers (1, 2, 5 per
+/// decade) rather than round exponents, so that a short range still has labels.
+fn log_marks(input: GridInput) -> Vec<GridMark> {
+    let (lo, hi) = input.bounds;
+    let range = hi - lo;
+    if !range.is_finite() || range <= 0.0 {
+        return Vec::new();
+    }
+    if !(0.6..3.0).contains(&range) {
+        // many decades: whole exponents; hardly any: evenly spaced
+        return linear_marks(input);
+    }
+    let mantissas: &[f64] = if range >= 1.3 { &[1.0, 2.0, 5.0] } else { &[1.0, 1.5, 2.0, 3.0, 5.0, 7.0] };
+    let mut marks = Vec::new();
+    for decade in lo.floor() as i64..=hi.ceil() as i64 {
+        for m in mantissas {
+            let value = decade as f64 + m.log10();
+            if value >= lo && value <= hi {
+                marks.push(GridMark { value, step_size: range / 3.0 });
+            }
+        }
+    }
+    marks
+}
+
+fn linear_label(mark: GridMark) -> String {
+    let decimals = (-mark.step_size.log10().floor()).clamp(0.0, 12.0) as usize;
+    let text = format!("{:.decimals$}", mark.value);
+    // no "-0"
+    if text.starts_with('-') && text.chars().all(|c| matches!(c, '-' | '0' | '.')) {
+        text[1..].to_string()
+    } else {
+        text
+    }
+}
+
+fn log_label(mark: GridMark) -> String {
+    let mut exp = (mark.value + 1e-9).floor();
+    let mut m = 10f64.powf(mark.value - exp);
+    if m > 9.95 {
+        (m, exp) = (1.0, exp + 1.0);
+    }
+    if (m - m.round()).abs() < 0.01 {
+        format!("{:.0}e{}", m, exp as i64)
+    } else {
+        format!("{m:.1}e{}", exp as i64)
+    }
+}
+
+/// Title and legend above a plot. A legend only for two or more series.
+fn plot_header(ui: &mut Ui, title: &str, series: &[Series]) {
+    let legend = series.len() >= 2;
+    if title.is_empty() && !legend {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        if !title.is_empty() {
+            ui.strong(title);
+        }
+        if !legend {
+            return;
+        }
+        for s in series {
+            // circle and name are one block, so they wrap together
+            let name = ui.painter().layout_no_wrap(s.name.clone(), egui::FontId::proportional(13.0), theme::th().text);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(name.size().x + 14.0, name.size().y), egui::Sense::hover());
+            ui.painter().circle_filled(egui::pos2(rect.left() + 4.0, rect.center().y), 4.0, s.color);
+            ui.painter().galley(egui::pos2(rect.left() + 14.0, rect.top()), name, theme::th().text);
+        }
+    });
+}
+
+/// Line chart: one y axis, 2 px lines, legend above for two or more series,
 /// hover shows the nearest value.
 pub fn plot(ui: &mut Ui, id: &str, series: &[Series], o: PlotOpts<'_>) {
-    let mut plot = Plot::new(id)
+    plot_header(ui, o.title, series);
+    let log_y = o.log_y;
+    // every label the grid spacer asks for is drawn at full strength
+    let y_axis = AxisHints::new_y()
+        .label(o.y_label.to_string())
+        .min_thickness(52.0)
+        .label_spacing(8.0..=10.0)
+        .formatter(move |mark, _| if log_y { log_label(mark) } else { linear_label(mark) });
+    let plot = Plot::new(id)
         .height(o.height)
         .x_axis_label(o.x_label)
-        .y_axis_label(o.y_label)
-        .y_axis_min_width(52.0)
+        .custom_y_axes(vec![y_axis])
+        .y_grid_spacer(move |input| if log_y { log_marks(input) } else { linear_marks(input) })
         .allow_scroll(false)
         .set_margin_fraction(egui::vec2(0.03, 0.12));
-    if series.len() >= 2 {
-        plot = plot.legend(Legend::default().position(Corner::RightTop));
-    }
-    if o.log_y {
-        plot = plot.y_axis_formatter(|mark, _| {
-            if (mark.value - mark.value.round()).abs() < 1e-6 {
-                format!("1e{}", mark.value.round() as i64)
-            } else {
-                String::new()
-            }
-        });
-    }
     plot.show(ui, |plot_ui| {
         if o.zero_line {
             plot_ui.hline(HLine::new("", 0.0).color(theme::th().axis).width(1.0));

@@ -54,6 +54,9 @@ Stop-Running
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $InstallDir "setup") | Out-Null
 Copy-Item $exe $InstallDir -Force
+$icon = Join-Path $InstallDir "dustbench.ico"
+if (Test-Path (Join-Path $source "dustbench.ico")) { Copy-Item (Join-Path $source "dustbench.ico") $InstallDir -Force }
+if (-not (Test-Path $icon)) { $icon = Join-Path $InstallDir "dustbench.exe" }
 foreach ($doc in "USER_GUIDE.md", "README.md", "LICENSE") {
     if (Test-Path (Join-Path $source $doc)) { Copy-Item (Join-Path $source $doc) $InstallDir -Force }
 }
@@ -69,6 +72,7 @@ if (-not $NoShortcut) {
     $link.TargetPath = Join-Path $InstallDir "dustbench.exe"
     $link.WorkingDirectory = $InstallDir
     $link.Description = "Workbench for the DUST aerodynamic solver"
+    $link.IconLocation = "$icon,0"
     $link.Save()
 
     New-Item -Path $regKey -Force | Out-Null
@@ -77,7 +81,7 @@ if (-not $NoShortcut) {
     Set-ItemProperty $regKey -Name DisplayVersion -Value $version
     Set-ItemProperty $regKey -Name Publisher -Value "Dustbench"
     Set-ItemProperty $regKey -Name InstallLocation -Value $InstallDir
-    Set-ItemProperty $regKey -Name DisplayIcon -Value (Join-Path $InstallDir "dustbench.exe")
+    Set-ItemProperty $regKey -Name DisplayIcon -Value $icon
     Set-ItemProperty $regKey -Name UninstallString -Value $uninstall
     Set-ItemProperty $regKey -Name NoModify -Value 1 -Type DWord
     Set-ItemProperty $regKey -Name NoRepair -Value 1 -Type DWord

@@ -494,7 +494,8 @@ fn solver(p: &Project, emit: &dyn Fn(String), stop: &AtomicBool, pace_ms: u64) -
     let geo: Vec<_> = s.insts.iter().map(|i| (i.name.clone(), i.el_type.clone(), i.tag.clone(), i.mesh.clone())).collect();
     write_geo(&file("_geo.h5"), &geo)?;
     emit(" >>>>>> demo solver beginning >>>>>>".into());
-    emit(format!(" {} components, {} elements", s.insts.len(), s.insts.iter().map(|i| i.mesh.quads.len()).sum::<usize>()));
+    let elements = s.insts.iter().map(|i| i.mesh.quads.len()).sum::<usize>();
+    emit(format!(" {}, {}", crate::widgets::plural(s.insts.len(), "component", "components"), crate::widgets::plural(elements, "element", "elements")));
 
     let detailed = p.flag("output_detailed_geo");
     let dt_out = p.real("dt_out").unwrap_or(s.dt).max(s.dt);
@@ -534,7 +535,7 @@ fn solver(p: &Project, emit: &dyn Fn(String), stop: &AtomicBool, pace_ms: u64) -
     }
     emit(" <<<<<< demo solver end <<<<<<".into());
     emit(format!(" {NOTICE}"));
-    Ok(format!("Demo solver finished: {written} synthetic result files."))
+    Ok(format!("Demo solver finished: {}.", crate::widgets::plural(written, "synthetic result file", "synthetic result files")))
 }
 
 fn post(p: &Project, emit: &dyn Fn(String)) -> Result<String, String> {
@@ -583,10 +584,10 @@ fn post(p: &Project, emit: &dyn Fn(String)) -> Result<String, String> {
             std::fs::create_dir_all(d).map_err(|e| format!("Cannot create {}: {e}", d.display()))?;
         }
         std::fs::write(&out, text).map_err(|e| format!("Cannot write {}: {e}", out.display()))?;
-        emit(format!(" analysis '{}': {rows} rows -> {}", a.name, out.display()));
+        emit(format!(" analysis '{}': {} -> {}", a.name, crate::widgets::plural(rows, "row", "rows"), out.display()));
         done += 1;
     }
-    Ok(format!("Demo post-processor finished: {done} of {} analyses written (integral loads only).", p.analyses.len()))
+    Ok(format!("Demo post-processor finished: {done} of {} written (integral loads only).", crate::widgets::plural(p.analyses.len(), "analysis", "analyses")))
 }
 
 #[cfg(test)]

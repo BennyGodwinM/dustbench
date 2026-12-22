@@ -30,7 +30,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; an update replaces the running program: ask to close it first
 CloseApplications=yes
-UninstallDisplayIcon={app}\dustbench.exe
+SetupIconFile={#SourceDir}\dustbench.ico
+UninstallDisplayIcon={app}\dustbench.ico
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -42,6 +43,7 @@ Name: "depscoupled"; Description: "Include preCICE and MBDyn for coupled runs (l
 
 [Files]
 Source: "{#SourceDir}\dustbench.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\dustbench.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\USER_GUIDE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
@@ -49,9 +51,9 @@ Source: "{#SourceDir}\setup\install-deps.ps1"; DestDir: "{app}\setup"; Flags: ig
 Source: "{#SourceDir}\setup\setup-wsl.sh"; DestDir: "{app}\setup"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Dustbench"; Filename: "{app}\dustbench.exe"; WorkingDir: "{app}"
-Name: "{group}\Dustbench user guide"; Filename: "{app}\USER_GUIDE.md"
-Name: "{autodesktop}\Dustbench"; Filename: "{app}\dustbench.exe"; Tasks: desktopicon
+Name: "{group}\Dustbench"; Filename: "{app}\dustbench.exe"; WorkingDir: "{app}"; IconFilename: "{app}\dustbench.ico"
+Name: "{group}\Dustbench user guide"; Filename: "{app}\USER_GUIDE.md"; IconFilename: "{app}\dustbench.ico"
+Name: "{autodesktop}\Dustbench"; Filename: "{app}\dustbench.exe"; IconFilename: "{app}\dustbench.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoLogo -NoExit -ExecutionPolicy Bypass -File ""{app}\setup\install-deps.ps1"""; Description: "Set up WSL and DUST"; Flags: postinstall shellexec skipifsilent; Tasks: deps and not depscoupled

@@ -30,7 +30,7 @@ echo "Ubuntu ${VERSION_ID:-?} (${VERSION_CODENAME:-?}), $JOBS processor cores, s
 say "Compilers and libraries (Ubuntu packages)"
 PACKAGES="gcc g++ gfortran make cmake git wget liblapack-dev libblas-dev libopenblas-dev libcgns-dev libhdf5-dev python3 python3-pip"
 if [[ $COUPLED == 1 ]]; then
-    PACKAGES="$PACKAGES autoconf automake libtool libltdl-dev libnetcdf-dev libnetcdf-c++4-dev libsuitesparse-dev python3-dev python3-numpy swig"
+    PACKAGES="$PACKAGES autoconf automake libtool libltdl-dev libnetcdf-dev libnetcdf-c++4-dev libsuitesparse-dev python3-dev python3-numpy swig pkg-config"
 fi
 echo "Packages: $PACKAGES"
 if ask "Install or update these with apt (needs your password)?"; then
@@ -47,6 +47,10 @@ if [[ $COUPLED == 1 ]]; then
     if dpkg -s libprecice2 >/dev/null 2>&1; then
         echo "Already installed."
     else
+        case "${VERSION_CODENAME:-}" in
+            focal|jammy|kinetic|lunar|mantic) ;;
+            *) echo "preCICE $PRECICE_VERSION has no package for Ubuntu '${VERSION_CODENAME:-unknown}'. Use Ubuntu 22.04."; exit 1 ;;
+        esac
         DEB="libprecice2_${PRECICE_VERSION}_${VERSION_CODENAME}.deb"
         URL="https://github.com/precice/precice/releases/download/v${PRECICE_VERSION}/${DEB}"
         echo "Package: $URL"
@@ -63,7 +67,7 @@ if [[ $COUPLED == 1 ]]; then
     if python3 -c "import precice" 2>/dev/null; then
         echo "Already installed."
     elif ask "Install pyprecice for preCICE 2 with pip (for your user only)?"; then
-        python3 -m pip install --user "pyprecice~=${PRECICE_VERSION}.0"
+        python3 -m pip install --user "pyprecice~=${PRECICE_VERSION}.0" || echo "pyprecice did not install; see the lines above. The other steps continue."
     else
         echo "Skipped."
     fi
@@ -78,7 +82,8 @@ if [[ $COUPLED == 1 ]]; then
             [[ -d "$SRC/mbdyn" ]] || git clone --branch develop --depth 1 "$MBDYN_GIT" "$SRC/mbdyn"
             cd "$SRC/mbdyn"
             sh bootstrap.sh
-            ./configure --enable-netcdf --with-lapack --enable-python
+            # Ubuntu has no plain "python"; MBDyn's configure looks for that name unless told
+            ./configure --enable-netcdf --with-lapack --enable-python PYTHON=/usr/bin/python3
             make -j"$JOBS"
             sudo make install
             # MBDyn installs under /usr/local/mbdyn; put the program where Dustbench finds it

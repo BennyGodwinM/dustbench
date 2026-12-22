@@ -19,6 +19,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'   # wsl.exe prints UTF-16 otherwise
+# read that UTF-8 as UTF-8, so a folder name with accents survives
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 function Ask([string]$question) {
     $answer = Read-Host "$question [y/N]"
@@ -34,7 +36,7 @@ Say "Step 1: WSL with $Distro"
 $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
 $distros = @()
 if ($wsl) {
-    try { $distros = @(& wsl.exe -l -q 2>$null | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } catch { $distros = @() }
+    try { $distros = @(& wsl.exe -l -q 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ }) } catch { $distros = @() }
 }
 if ($distros -notcontains $Distro) {
     Write-Host "$Distro is not installed in WSL."
@@ -45,7 +47,11 @@ if ($distros -notcontains $Distro) {
         Write-Host "Nothing was changed. Run this script again when you are ready."
         return
     }
-    Start-Process -FilePath "wsl.exe" -ArgumentList "--install -d $Distro" -Verb RunAs -Wait
+    $install = Start-Process -FilePath "wsl.exe" -ArgumentList "--install -d $Distro" -Verb RunAs -Wait -PassThru
+    if ($install.ExitCode -ne 0) {
+        Write-Host "wsl --install stopped with exit code $($install.ExitCode). Nothing else was done." -ForegroundColor Yellow
+        return
+    }
     Write-Host ""
     Write-Host "If Windows asked for a restart, restart now. Then start '$Distro' once from the Start menu,"
     Write-Host "choose a user name and password, and run this script again to continue with step 2."
@@ -63,12 +69,14 @@ if (-not $Coupled) {
 
 $script = Join-Path $PSScriptRoot "setup-wsl.sh"
 if (-not (Test-Path $script)) { throw "setup-wsl.sh was not found next to this script ($PSScriptRoot)." }
-$linuxPath = (& wsl.exe -d $Distro -- wslpath -a -u ($script -replace '\\', '/')).Trim()
+# --exec hands the arguments over as they are, with no Linux shell reading them first
+$linuxPath = (& wsl.exe -d $Distro --exec wslpath -a -u ($script -replace '\\', '/')).Trim()
+$quotedPath = $linuxPath.Replace("'", "'\''")
 $flag = if ($Coupled) { "--coupled" } else { "" }
 
 Write-Host "The rest happens inside Ubuntu. It will ask for your Ubuntu password (sudo) to install packages."
 # a copy with Linux line endings, so the script runs whatever Windows did to it
-& wsl.exe -d $Distro -- bash -c "tr -d '\r' < '$linuxPath' > /tmp/dustbench-setup.sh && bash /tmp/dustbench-setup.sh $flag"
+& wsl.exe -d $Distro --exec bash -c "tr -d '\r' < '$quotedPath' > /tmp/dustbench-setup.sh && bash /tmp/dustbench-setup.sh $flag"
 if ($LASTEXITCODE -ne 0) {
     Write-Host ""
     Write-Host "The set-up inside Ubuntu stopped with an error (exit code $LASTEXITCODE)." -ForegroundColor Yellow

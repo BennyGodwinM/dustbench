@@ -2,6 +2,8 @@
 title: Dustbench
 ---
 
+![Dustbench logo](img/logo-256.png){: width="96" }
+
 Dustbench is a Windows workbench for [DUST](https://www.dust.polimi.it), the open-source mid-fidelity aerodynamic solver from Politecnico di Milano.
 
 - Build a case from forms: components, meshes, reference frames, solver settings.

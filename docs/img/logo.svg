@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Dustbench</title>
+  <defs>
+    <linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="256">
+      <stop offset="0" stop-color="#0d1524"/>
+      <stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <linearGradient id="foil" gradientUnits="userSpaceOnUse" x1="24" y1="128" x2="172" y2="176">
+      <stop offset="0" stop-color="#8cc2ff"/>
+      <stop offset="1" stop-color="#2f7ef0"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="url(#tile)"/>
+  <rect x="1" y="1" width="254" height="254" rx="55" fill="none" stroke="#1f2a3a" stroke-width="2"/>
+  <path d="M 24 160  C 24 138, 68 128, 104 136  C 134 143, 158 153, 172 162  C 148 165, 116 171, 86 173  C 54 175, 24 176, 24 160  Z" transform="rotate(12 98 160)" fill="url(#foil)"/>
+  <circle cx="193" cy="169" r="9" fill="#4c9aff" fill-opacity="1"/>
+  <circle cx="217" cy="151" r="7.6" fill="#4c9aff" fill-opacity="0.9"/>
+  <circle cx="226" cy="122" r="6.3" fill="#4c9aff" fill-opacity="0.8"/>
+  <circle cx="214" cy="96" r="5.1" fill="#4c9aff" fill-opacity="0.68"/>
+  <circle cx="190" cy="82.5" r="4" fill="#4c9aff" fill-opacity="0.56"/>
+  <circle cx="166" cy="85" r="3" fill="#4c9aff" fill-opacity="0.45"/>
+</svg>

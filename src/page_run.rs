@@ -43,7 +43,7 @@ impl App {
 
     pub fn page_run(&mut self, ui: &mut Ui) {
         egui::Panel::top("run_controls").show(ui, |ui| self.run_controls(ui));
-        egui::Panel::bottom("run_log").resizable(true).default_size(210.0).min_size(80.0).show(ui, |ui| self.run_log(ui));
+        egui::Panel::bottom("run_log").resizable(true).default_size(100.0).min_size(80.0).show(ui, |ui| self.run_log(ui));
         egui::Panel::right("run_live").default_size(500.0).min_size(280.0).show(ui, |ui| self.run_live(ui));
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -54,21 +54,20 @@ impl App {
                     return;
                 }
                 // three plots share the height that is there, so convergence stays in view
-                let each = ((ui.available_height() - 110.0) / 3.0).clamp(96.0, 260.0);
-                ui.strong("Total force [N]");
-                widgets::plot(ui, "run_forces", &force_series(h, |s| s.total.f, ["Fx", "Fy", "Fz"]), PlotOpts { height: each, zero_line: true, ..Default::default() });
-                ui.strong("Total moment [N m]");
-                widgets::plot(ui, "run_moments", &force_series(h, |s| s.total.m, ["Mx", "My", "Mz"]), PlotOpts { height: each, zero_line: true, ..Default::default() });
-                ui.strong("Convergence: change of the force between results, relative");
+                let each = ((ui.available_height() - 98.0) / 3.0).clamp(132.0, 260.0);
+                widgets::plot(ui, "run_forces", &force_series(h, |s| s.total.f, ["Fx", "Fy", "Fz"]), PlotOpts { title: "Total force [N]", height: each, zero_line: true, ..Default::default() });
+                widgets::plot(ui, "run_moments", &force_series(h, |s| s.total.m, ["Mx", "My", "Mz"]), PlotOpts { title: "Total moment [N m]", height: each, zero_line: true, ..Default::default() });
+                let conv_title = "Convergence: change of the force between results, relative";
                 let change: Vec<[f64; 2]> = results::relative_change(h)
                     .iter()
                     .zip(h)
                     .filter_map(|(c, s)| c.filter(|v| *v > 0.0).map(|v| [s.time, v.log10().max(-14.0)]))
                     .collect();
                 if change.len() < 2 {
+                    ui.strong(conv_title);
                     widgets::empty_plot(ui, each, "Needs at least three results");
                 } else {
-                    widgets::plot(ui, "run_conv", &[Series::new("|ΔF| / |F|", 0, change)], PlotOpts { height: each, log_y: true, ..Default::default() });
+                    widgets::plot(ui, "run_conv", &[Series::new("|ΔF| / |F|", 0, change)], PlotOpts { title: conv_title, height: each, log_y: true, ..Default::default() });
                 }
                 ui.label(theme::muted("Forces are summed by the GUI from each result file, in the global frame. A flat force and a falling change mean a settled solution."));
             });
@@ -117,7 +116,7 @@ impl App {
     fn run_log(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.strong("Output");
-            ui.label(theme::muted(format!("{} lines", self.log.len())));
+            ui.label(theme::muted(widgets::plural(self.log.len(), "line", "lines")));
             if ui.small_button("Copy all").clicked() {
                 ui.ctx().copy_text(self.log.join("\n"));
             }
@@ -155,7 +154,7 @@ impl App {
                 self.live_scale = scale;
             }
         }
-        let caption = self.live_frame.as_ref().map(|f| format!("result {} · t = {} s · {} wake particles", f.index, fmt_sig(f.time), f.particles.len()));
+        let caption = self.live_frame.as_ref().map(|f| format!("result {} · t = {} s · {}", f.index, fmt_sig(f.time), widgets::plural(f.particles.len(), "wake particle", "wake particles")));
         let h = ui.available_height() - 22.0;
         ui.allocate_ui(egui::vec2(ui.available_width(), h.max(100.0)), |ui| {
             let r = self.live_view.ui(ui);
@@ -207,7 +206,7 @@ impl App {
             ui.add_space(10.0);
             ui.separator();
             let n = self.files.len();
-            ui.label(theme::muted(format!("{n} solver results available")));
+            ui.label(theme::muted(format!("{} available", widgets::plural(n, "solver result", "solver results"))));
             if ui.add_enabled(!self.running() && n > 0, egui::Button::new("Run dust_post")).clicked() {
                 self.request_run(vec![Stage::Post]);
             }
@@ -273,7 +272,7 @@ impl App {
                     ui.spinner();
                     ui.label(theme::muted("reading results…"));
                 } else {
-                    ui.label(theme::muted(format!("{} results", self.history.len())));
+                    ui.label(theme::muted(widgets::plural(self.history.len(), "result", "results")));
                     if ui.small_button("Read again").on_hover_text("Re-read all result files from the output folder").clicked() {
                         self.rescan();
                     }
@@ -378,7 +377,7 @@ impl App {
                             line("CMy  (÷ q S c)", mean[4] / (q * s * c));
                             line("CMz  (÷ q S b)", mean[5] / (q * s * b));
                         });
-                        ui.label(theme::muted(format!("Over {n} results. Element moments (dMom) are not included in M.")));
+                        ui.label(theme::muted(format!("Over {}. Element moments (dMom) are not included in M.", widgets::plural(n, "result", "results"))));
                         if wind.is_none() {
                             ui.label(theme::muted("No free stream: force coefficients are along the global axes."));
                         }
@@ -440,7 +439,7 @@ impl App {
             text.push('\n');
         }
         match std::fs::write(&path, text) {
-            Ok(()) => self.say(Status::Good, format!("Exported {} rows to {}", self.history.len(), path.display())),
+            Ok(()) => self.say(Status::Good, format!("Exported {} to {}", widgets::plural(self.history.len(), "row", "rows"), path.display())),
             Err(e) => self.say(Status::Bad, format!("Could not write {}: {e}", path.display())),
         }
     }
@@ -474,7 +473,7 @@ impl App {
         egui::CentralPanel::default().show(ui, |ui| {
             let caption = match (&self.frame, &self.frame_error) {
                 (_, Some(e)) => e.clone(),
-                (Some(f), _) => format!("{} components · {} wake particles · free stream {:?} m/s", f.comps.len(), f.particles.len(), f.u_inf),
+                (Some(f), _) => format!("{} · {} · free stream {:?} m/s", widgets::plural(f.comps.len(), "component", "components"), widgets::plural(f.particles.len(), "wake particle", "wake particles"), f.u_inf),
                 _ => String::new(),
             };
             let h = ui.available_height() - 22.0;
@@ -764,5 +763,5 @@ fn dat_view(ui: &mut Ui, t: &DatTable, cols: &mut Vec<bool>, row_sel: &mut usize
         let h = (ui.available_height() - 30.0).clamp(220.0, 520.0);
         widgets::plot(ui, "dat_plot", &series, PlotOpts { height: h, x_label: names.first().map(String::as_str).unwrap_or(""), zero_line: true, ..Default::default() });
     }
-    ui.label(theme::muted(format!("{} rows, {} columns. Tick only quantities that share a unit: everything is drawn on one axis.", t.rows.len(), n_cols)));
+    ui.label(theme::muted(format!("{}, {}. Tick only quantities that share a unit: everything is drawn on one axis.", widgets::plural(t.rows.len(), "row", "rows"), widgets::plural(n_cols, "column", "columns"))));
 }

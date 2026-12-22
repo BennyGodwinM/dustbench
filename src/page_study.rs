@@ -88,7 +88,7 @@ impl App {
             self.log.push(format!("[gui] {} possible problems (see the Project page):", problems.len()));
             self.log.extend(problems.iter().map(|m| format!("[gui]   {m}")));
         }
-        self.log.push(format!("[gui] Sweep of {} runs, each in its own folder under '{}'.", points.len(), study::DIR));
+        self.log.push(format!("[gui] Sweep of {}, each in its own folder under '{}'.", widgets::plural(points.len(), "run", "runs"), study::DIR));
         self.st.rows.clear();
         self.st.run = Some(StudyRun { points, at: 0, case: None, failed: vec![], stopping: false });
         self.last_done = None;
@@ -131,11 +131,11 @@ impl App {
         let done = self.st.rows.len();
         let _ = study::save(&self.p, &self.st.rows);
         let text = if run.stopping {
-            format!("Sweep stopped after {done} of {} runs.", run.points.len())
+            format!("Sweep stopped after {done} of {}.", widgets::plural(run.points.len(), "run", "runs"))
         } else if run.failed.is_empty() {
-            format!("Sweep finished: {done} runs.")
+            format!("Sweep finished: {}.", widgets::plural(done, "run", "runs"))
         } else {
-            format!("Sweep finished: {done} runs, {} failed (see the log on the Run page).", run.failed.len())
+            format!("Sweep finished: {}, {} failed (see the log on the Run page).", widgets::plural(done, "run", "runs"), run.failed.len())
         };
         let ok = !run.stopping && run.failed.is_empty();
         self.log.push(format!("[gui] {text}"));
@@ -161,7 +161,7 @@ impl App {
         } else if ok && stage == Stage::Solver {
             match case.as_ref().ok_or("no case".to_string()).and_then(|c| study::evaluate(c, &self.p, &pt)) {
                 Ok(r) => {
-                    self.log.push(format!("[gui]   CL = {:.4}, CD = {:.5}, Cm = {:.4} (mean of {} results)", r.cl, r.cd, r.cm, r.averaged));
+                    self.log.push(format!("[gui]   CL = {:.4}, CD = {:.5}, Cm = {:.4} (mean of {})", r.cl, r.cd, r.cm, widgets::plural(r.averaged, "result", "results")));
                     self.st.rows.push(r);
                     let _ = study::save(&self.p, &self.st.rows);
                 }
@@ -253,14 +253,14 @@ impl App {
         let per_run = dustio::n_steps(&study::case_for(&self.p, &Point { alpha: 0.0, beta: 0.0, speed: 1.0 }));
         let sweeping = self.st.run.is_some();
         ui.horizontal(|ui| {
-            if ui.add_enabled(!self.running() && n > 0, egui::Button::new(egui::RichText::new(format!("▶  Run sweep ({n} runs)")).strong())).clicked() {
+            if ui.add_enabled(!self.running() && n > 0, egui::Button::new(egui::RichText::new(format!("▶  Run sweep ({})", widgets::plural(n, "run", "runs"))).strong())).clicked() {
                 self.start_study();
             }
             if ui.add_enabled(sweeping, egui::Button::new("■  Stop")).clicked() {
                 self.stop();
             }
         });
-        ui.label(theme::muted(format!("{n} runs of {per_run} time steps each. Results of an earlier sweep are replaced.")));
+        ui.label(theme::muted(format!("{} of {per_run} time steps each. Results of an earlier sweep are replaced.", widgets::plural(n, "run", "runs"))));
         if let Some(run) = &self.st.run {
             let frac = (run.at as f32 + self.step.map(|(it, n, _)| it as f32 / n.max(1) as f32).unwrap_or(0.0)) / run.points.len().max(1) as f32;
             ui.add(egui::ProgressBar::new(frac).text(format!("run {} of {}", (run.at + 1).min(run.points.len()), run.points.len())));
@@ -431,7 +431,7 @@ impl App {
                     });
                 });
                 if let Some((lo, hi)) = d.fit_range {
-                    ui.label(theme::muted(format!("Fitted over α = {}° to {}°, {} runs. R² well below 1 means the range is not straight: narrow it on the left.", fmt_sig(lo), fmt_sig(hi), cl.n)));
+                    ui.label(theme::muted(format!("Fitted over α = {}° to {}°, {}. R² well below 1 means the range is not straight: narrow it on the left.", fmt_sig(lo), fmt_sig(hi), widgets::plural(cl.n, "run", "runs"))));
                 }
             }
             _ => {

@@ -1,3 +1,5 @@
+<img src="docs/img/logo-256.png" width="96" alt="Dustbench logo">
+
 # Dustbench
 
 A Windows workbench for [DUST](https://www.dust.polimi.it), the open-source mid-fidelity aerodynamic solver from Politecnico di Milano. Dustbench builds DUST's input files from forms, runs `dust_pre`, `dust` and `dust_post`, shows the run while it happens, and turns the results into loads, polars and stability numbers.
@@ -76,6 +78,8 @@ Requires Rust (stable). The repository pins the `x86_64-pc-windows-gnullvm` tool
 That toolchain ships only a few Windows import libraries. `winlibs\make-importlib.ps1` generates the missing ones from the DLLs in `System32`; run it once before the first build. With Visual Studio's build tools installed you can instead build with `cargo +stable-x86_64-pc-windows-msvc build --release`.
 
 `dev.ps1 package` writes `dist\Dustbench-<version>-windows.zip`. The setup `.exe` is built by the release workflow.
+
+`tools\make-logo.ps1` regenerates the logo files (SVG, PNG and `.ico`).
 
 ## Releases and updates
 

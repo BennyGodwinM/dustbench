@@ -160,7 +160,7 @@ const SERIES_LIGHT: [Color32; 8] = [
     Color32::from_rgb(0x00, 0x86, 0x6c),
     Color32::from_rgb(0xa0, 0x6a, 0x00),
     Color32::from_rgb(0xc4, 0x2f, 0x6e),
-    Color32::from_rgb(0x08, 0x86, 0x1b),
+    Color32::from_rgb(0x07, 0x82, 0x1a),
     Color32::from_rgb(0x6b, 0x57, 0xd6),
     Color32::from_rgb(0xc9, 0x3c, 0x3d),
 ];
@@ -351,6 +351,22 @@ pub fn status_mark(kind: Status) -> (&'static str, Color32) {
         Status::Bad => ("✖", t.error),
         Status::Info => ("ℹ", t.muted),
     }
+}
+
+/// Decodes an embedded PNG (the logo) to RGBA8, with its width and height.
+pub fn decode_png(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    buf.truncate(info.buffer_size());
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf,
+        png::ColorType::Rgb => buf.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        _ => return None,
+    };
+    Some((rgba, info.width, info.height))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

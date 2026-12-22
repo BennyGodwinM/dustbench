@@ -167,6 +167,8 @@ pub struct App {
     pub settings: crate::update::Settings,
     pub ribbon_tab: RibbonTab,
     show_new: bool,
+    /// the mark at the left of the ribbon tabs; None if it could not be decoded
+    logo: Option<egui::TextureHandle>,
     /// `--shot <file>`: save a picture of the window once it has settled, then close
     shot: Option<Shot>,
 }
@@ -253,6 +255,12 @@ impl App {
             settings,
             ribbon_tab: RibbonTab::Home,
             show_new: false,
+            logo: theme::decode_png(include_bytes!("../assets/mark-40.png")).map(|(rgba, w, h)| {
+                let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+                // mipmaps: it is drawn far smaller than it is stored
+                let options = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
+                cc.egui_ctx.load_texture("logo", image, options)
+            }),
             shot: shot.map(|file| Shot { file: PathBuf::from(file), wait: 40, asked: false, done: Default::default() }),
         };
         if let Some(folder) = open {
@@ -373,7 +381,7 @@ impl App {
             self.notes = notes;
             self.say(
                 Status::Warn,
-                format!("Imported a DUST case with {n} components. Check the notes on the Project page before writing input files."),
+                format!("Imported a DUST case with {}. Check the notes on the Project page before writing input files.", widgets::plural(n, "component", "components")),
             );
             self.page = Page::Project;
         } else {
@@ -446,7 +454,7 @@ impl App {
         }
         match dustio::write_case(&self.p) {
             Ok(files) => {
-                self.say(Status::Good, format!("Wrote {} input files to the project folder.", files.len()));
+                self.say(Status::Good, format!("Wrote {} to the project folder.", widgets::plural(files.len(), "input file", "input files")));
                 true
             }
             Err(e) => {
@@ -781,8 +789,14 @@ impl App {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(8.0);
-                let (r, _) = ui.allocate_exact_size(Vec2::new(26.0, 30.0), Sense::hover());
-                if theme::has_icons() {
+                let mark_size = self.logo.as_ref().map(|logo| logo.resolution_vec2() * (20.0 / logo.resolution_vec2().y));
+                let slot = mark_size.map_or(26.0, |s| s.x + 8.0);
+                let (r, _) = ui.allocate_exact_size(Vec2::new(slot, 30.0), Sense::hover());
+                if let (Some(logo), Some(size)) = (&self.logo, mark_size) {
+                    let at = egui::Rect::from_center_size(r.center(), size);
+                    let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+                    ui.painter().image(logo.id(), at, uv, egui::Color32::WHITE);
+                } else if theme::has_icons() {
                     ui.painter().text(r.center(), Align2::CENTER_CENTER, icon::AIRPLANE, theme::icon_font(16.0), t.title_text);
                 }
                 let top = CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 };
@@ -804,19 +818,18 @@ impl App {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(12.0);
                     let faint = t.title_text.gamma_multiply(0.85);
-                    let mark = if self.dirty() || self.p.path.is_none() { " *" } else { "" };
-                    match &self.p.path {
-                        Some(path) => {
-                            let place = egui::RichText::new(widgets::short_path(path, 48)).color(faint).size(12.5);
-                            if ui.add(egui::Label::new(place).sense(Sense::click())).on_hover_text("Open the project folder").clicked() {
-                                acts.push(Act::Folder);
-                            }
+                    let mark = if self.dirty() { " *" } else { "" };
+                    // the layout runs right to left, so the folder is added first
+                    let mut title = "Dustbench".to_owned();
+                    if let Some(path) = &self.p.path {
+                        let place = egui::RichText::new(widgets::short_path(path, 48)).color(t.title_text.gamma_multiply(0.55)).size(12.5);
+                        if ui.add(egui::Label::new(place).sense(Sense::click())).on_hover_text("Open the project folder").clicked() {
+                            acts.push(Act::Folder);
                         }
-                        None => {
-                            ui.label(egui::RichText::new("not saved yet").color(faint).size(12.5));
-                        }
+                        ui.add_space(14.0);
+                        title = format!("Dustbench  –  {}{mark}", self.p.name);
                     }
-                    ui.label(egui::RichText::new(format!("Dustbench   -   {}{mark}   -   ", self.p.name)).color(faint).size(12.5))
+                    ui.label(egui::RichText::new(title).color(faint).size(12.5))
                         .on_hover_text(if self.dirty() { "Unsaved changes (saved automatically in a moment)" } else { "A workbench for the DUST aerodynamic solver" });
                 });
             });
@@ -943,7 +956,7 @@ impl App {
                             });
                             theme::ribbon_group(ui, "Program", |ui| {
                                 b(ui, icon::DOWNLOAD, "Check for\nUpdates", "Look for a newer release on GitHub", !self.upd.busy(), Act::CheckUpdates);
-                                b(ui, icon::SETTINGS, "Set Up\nDUST", "Install WSL, DUST, preCICE and MBDyn. Every step asks first.", true, Act::Dependencies);
+                                b(ui, icon::DOWNLOAD, "Set Up\nDUST", "Install WSL, DUST, preCICE and MBDyn. Every step asks first.", true, Act::Dependencies);
                             });
                         }
                     }
@@ -1031,7 +1044,7 @@ impl App {
                     }
                     if !self.files.is_empty() {
                         bar(ui);
-                        ui.label(RichText::new(format!("{} result files", self.files.len())).color(c.gamma_multiply(0.8)).size(12.0));
+                        ui.label(RichText::new(widgets::plural(self.files.len(), "result file", "result files")).color(c.gamma_multiply(0.8)).size(12.0));
                     }
                     if let (true, Some((it, n, _))) = (self.running(), self.step) {
                         bar(ui);
@@ -1177,11 +1190,11 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(format!("This case already has {n} result files from an earlier run."));
+                ui.label(format!("This case already has {} from an earlier run.", widgets::plural(n, "result file", "result files")));
                 ui.label("Starting the solver deletes them first, so old and new results cannot mix. This cannot be undone.");
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button(format!("Delete {n} old results and run")).clicked() {
+                    if ui.button(format!("Delete {} and run", widgets::plural(n, "old result", "old results"))).clicked() {
                         choice = Some(true);
                     }
                     if ui.button("Cancel").clicked() {

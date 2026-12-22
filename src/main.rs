@@ -69,6 +69,9 @@ fn main() -> eframe::Result<()> {
     }
     .filter(|p| p.is_dir());
     let mut viewport = egui::ViewportBuilder::default().with_title("Dustbench").with_inner_size([1480.0, 900.0]).with_min_inner_size([1000.0, 640.0]);
+    if let Some((rgba, width, height)) = theme::decode_png(include_bytes!("../assets/icon-256.png")) {
+        viewport = viewport.with_icon(egui::IconData { rgba, width, height });
+    }
     if shot.is_some() {
         // a picture run should not take the keyboard from whatever is in use
         viewport = viewport.with_inner_size([1400.0, 860.0]).with_active(false);

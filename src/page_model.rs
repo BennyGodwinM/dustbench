@@ -262,7 +262,7 @@ impl App {
         self.sel_comp = self.sel_comp.min(self.p.components.len().saturating_sub(1));
         self.sync_model_scene();
         egui::Panel::left("geo_list").default_size(200.0).show(ui, |ui| self.component_list(ui));
-        egui::Panel::right("geo_view").default_size(560.0).min_size(320.0).show(ui, |ui| self.model_view(ui));
+        egui::Panel::right("geo_view").default_size(500.0).min_size(320.0).show(ui, |ui| self.model_view(ui));
         let mut pick = None;
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -652,47 +652,52 @@ fn component_editor(ui: &mut Ui, c: &mut Component, tags: &[String]) -> Option<P
         let tables = c.uses_tables();
         theme::section(ui, "Sections and spans");
         ui.label(theme::muted("Sections are airfoil stations. A span joins each section to the next. x: chordwise, y: spanwise, z: up."));
-        egui::Grid::new("sections").num_columns(6).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
-            for h in ["", "Chord [m]", "Twist [°]", "Airfoil", if tables { "Table (.c81)" } else { "" }] {
-                ui.label(theme::muted(h));
-            }
-            ui.end_row();
-            for (i, s) in c.sections.iter_mut().enumerate() {
-                ui.label(format!("Section {}", i + 1));
-                real(ui, &mut s.chord);
-                real(ui, &mut s.twist).on_hover_text("Positive: nose up");
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut s.airfoil).desired_width(110.0)).on_hover_text("NACA0012, NACA23012, or a coordinate file (.dat)");
-                    if ui.small_button("…").on_hover_text("Choose a coordinate file").clicked() {
-                        pick = Some(Pick::Airfoil(i));
-                    }
-                });
-                if tables {
-                    ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut s.airfoil_table).desired_width(170.0));
-                        if ui.small_button("…").on_hover_text("Choose a .c81 table").clicked() {
-                            pick = Some(Pick::Table(i));
-                        }
-                    });
+        // the two tables scroll sideways when the panel is narrower than they are
+        egui::ScrollArea::horizontal().id_salt("sections_scroll").show(ui, |ui| {
+            egui::Grid::new("sections").num_columns(6).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
+                for h in ["", "Chord [m]", "Twist [°]", "Airfoil", if tables { "Table (.c81)" } else { "" }] {
+                    ui.label(theme::muted(h));
                 }
                 ui.end_row();
-            }
+                for (i, s) in c.sections.iter_mut().enumerate() {
+                    ui.label(format!("Section {}", i + 1));
+                    real(ui, &mut s.chord);
+                    real(ui, &mut s.twist).on_hover_text("Positive: nose up");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut s.airfoil).desired_width(110.0)).on_hover_text("NACA0012, NACA23012, or a coordinate file (.dat)");
+                        if ui.small_button("…").on_hover_text("Choose a coordinate file").clicked() {
+                            pick = Some(Pick::Airfoil(i));
+                        }
+                    });
+                    if tables {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut s.airfoil_table).desired_width(170.0));
+                            if ui.small_button("…").on_hover_text("Choose a .c81 table").clicked() {
+                                pick = Some(Pick::Table(i));
+                            }
+                        });
+                    }
+                    ui.end_row();
+                }
+            });
         });
         ui.add_space(4.0);
-        egui::Grid::new("regions").num_columns(6).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
-            for h in ["", "Span [m]", "Sweep [°]", "Dihedral [°]", "Elements", "Spacing"] {
-                ui.label(theme::muted(h));
-            }
-            ui.end_row();
-            for (i, r) in c.regions.iter_mut().enumerate() {
-                ui.label(format!("Span {}–{}", i + 1, i + 2));
-                real(ui, &mut r.span);
-                real(ui, &mut r.sweep);
-                real(ui, &mut r.dihed);
-                widgets::count(ui, &mut r.nelem_span, 1, 2000);
-                combo(ui, ("type_span", i), &mut r.type_span, schema::TYPE_SPAN);
+        egui::ScrollArea::horizontal().id_salt("regions_scroll").show(ui, |ui| {
+            egui::Grid::new("regions").num_columns(6).spacing([10.0, 6.0]).striped(true).show(ui, |ui| {
+                for h in ["", "Span [m]", "Sweep [°]", "Dihedral [°]", "Elements", "Spacing"] {
+                    ui.label(theme::muted(h));
+                }
                 ui.end_row();
-            }
+                for (i, r) in c.regions.iter_mut().enumerate() {
+                    ui.label(format!("Span {}–{}", i + 1, i + 2));
+                    real(ui, &mut r.span);
+                    real(ui, &mut r.sweep);
+                    real(ui, &mut r.dihed);
+                    widgets::count(ui, &mut r.nelem_span, 1, 2000);
+                    combo(ui, ("type_span", i), &mut r.type_span, schema::TYPE_SPAN);
+                    ui.end_row();
+                }
+            });
         });
         ui.horizontal(|ui| {
             if ui.button("Add section").clicked() {
