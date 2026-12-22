@@ -220,13 +220,11 @@ jobs:
               if ($window) { Save-Picture $window "stuck" }
               throw "the finished page was not reached"
             }
-            # where the Start menu shortcuts lead (a web shortcut keeps its address inside the file)
+            # where the Start menu shortcuts lead (a web shortcut is a .url file, a program shortcut a .lnk)
             $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Dustbench'
             $shell = New-Object -ComObject WScript.Shell
-            Get-ChildItem $menu -Filter *.lnk | ForEach-Object {
-              $bytes = [IO.File]::ReadAllBytes($_.FullName)
-              $inside = [Text.Encoding]::Unicode.GetString($bytes) + [Text.Encoding]::ASCII.GetString($bytes)
-              Write-Host "shortcut: $($_.Name) -> '$($shell.CreateShortcut($_.FullName).TargetPath)' holds the guide address: $($inside -match 'bennygodwinm\.github\.io/dustbench/USER_GUIDE\.html')"
+            Get-ChildItem $menu -File | ForEach-Object {
+              Write-Host "shortcut: $($_.Name) -> $($shell.CreateShortcut($_.FullName).TargetPath)"
             }
           }
           finally {
