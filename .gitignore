@@ -1,0 +1,10 @@
+# build output
+/target/
+/dist/
+
+# import libraries generated on this machine (winlibs/make-importlib.ps1 rebuilds them)
+/winlibs/*.a
+/winlibs/*.def
+
+# local tool settings
+/.claude/

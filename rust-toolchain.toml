@@ -1,0 +1,6 @@
+# Pins the toolchain this project builds with. rustup installs it on first use.
+# "gnullvm" ships its own linker (LLD) and C runtime, so no Visual Studio or
+# MinGW installation is needed; see .cargo/config.toml.
+[toolchain]
+channel = "stable-x86_64-pc-windows-gnullvm"
+profile = "minimal"

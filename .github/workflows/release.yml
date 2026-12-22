@@ -1,0 +1,70 @@
+# Builds Dustbench and publishes a GitHub release when a version tag is pushed:
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# The release carries Dustbench-<version>-setup.exe (what the in-app update
+# check downloads) and a zip with the plain program and the script installer.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      # the repository pins a GNU toolchain for machines without Visual Studio;
+      # the build machine has Visual Studio, so use the standard one here
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version from the tag
+        id: v
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($version -ne $cargo) { throw "Tag v$version does not match Cargo.toml version $cargo" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Stage files
+        shell: pwsh
+        run: |
+          $stage = "dist\stage"
+          New-Item -ItemType Directory -Force "$stage\setup" | Out-Null
+          Copy-Item target\release\dustbench.exe $stage
+          Copy-Item docs\USER_GUIDE.md, README.md $stage
+          Copy-Item installer\install-deps.ps1, installer\setup-wsl.sh "$stage\setup"
+          Copy-Item installer\install.ps1, installer\Install.cmd $stage
+          Compress-Archive -Path "$stage\*" -DestinationPath "dist\Dustbench-${{ steps.v.outputs.version }}-windows.zip"
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.v.outputs.version }}" "/DSourceDir=..\dist\stage" installer\dustbench.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "${{ github.ref_name }}" `
+            "dist\Dustbench-${{ steps.v.outputs.version }}-setup.exe" `
+            "dist\Dustbench-${{ steps.v.outputs.version }}-windows.zip" `
+            --title "Dustbench ${{ steps.v.outputs.version }}" --generate-notes

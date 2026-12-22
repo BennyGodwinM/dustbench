@@ -1,0 +1,8 @@
+# GitHub Pages: this folder is published as the project's website.
+# Enable it once under the repository's Settings, Pages: "Deploy from a branch", branch main, folder /docs.
+title: Dustbench
+description: A Windows workbench for the DUST aerodynamic solver
+theme: jekyll-theme-cayman
+markdown: kramdown
+kramdown:
+  input: GFM

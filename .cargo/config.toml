@@ -1,0 +1,5 @@
+# Link with the LLD linker and C runtime that ship inside the Rust toolchain,
+# so no Visual Studio, MinGW or clang installation is needed to build.
+[target.x86_64-pc-windows-gnullvm]
+linker = "rust-lld"
+rustflags = ["-C", "linker-flavor=ld.lld", "-C", "link-self-contained=yes"]
