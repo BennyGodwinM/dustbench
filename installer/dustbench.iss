@@ -83,3 +83,28 @@ Name: "{autodesktop}\Dustbench"; Filename: "{app}\dustbench.exe"; IconFilename: 
 Filename: "powershell.exe"; Parameters: "-NoLogo -NoExit -ExecutionPolicy Bypass -File ""{app}\setup\install-deps.ps1"""; Description: "Set up WSL and DUST"; Flags: postinstall shellexec skipifsilent; Tasks: deps and not depscoupled
 Filename: "powershell.exe"; Parameters: "-NoLogo -NoExit -ExecutionPolicy Bypass -File ""{app}\setup\install-deps.ps1"" -Coupled"; Description: "Set up WSL, DUST, preCICE and MBDyn"; Flags: postinstall shellexec skipifsilent; Tasks: depscoupled
 Filename: "{app}\dustbench.exe"; Description: "Start Dustbench"; Flags: postinstall nowait skipifsilent
+
+[Code]
+// The "Preparing to Install" page carries a red stop sign beside its text. That suits a real
+// problem, but the page also appears only to ask whether to close the running program (the
+// usual case during an update). Then the list of programs is showing: the sign is hidden and
+// the page's contents are moved left into its place, in line with the other pages.
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Shift: Integer;
+begin
+  if (CurPageID = wpPreparing) and WizardForm.PreparingMemo.Visible then
+  begin
+    WizardForm.PreparingErrorBitmapImage.Visible := False;
+    Shift := WizardForm.PreparingLabel.Left - WizardForm.PreparingErrorBitmapImage.Left;
+    if Shift > 0 then
+    begin
+      WizardForm.PreparingLabel.Left := WizardForm.PreparingLabel.Left - Shift;
+      WizardForm.PreparingLabel.Width := WizardForm.PreparingLabel.Width + Shift;
+      WizardForm.PreparingMemo.Left := WizardForm.PreparingMemo.Left - Shift;
+      WizardForm.PreparingMemo.Width := WizardForm.PreparingMemo.Width + Shift;
+      WizardForm.PreparingYesRadio.Left := WizardForm.PreparingYesRadio.Left - Shift;
+      WizardForm.PreparingNoRadio.Left := WizardForm.PreparingNoRadio.Left - Shift;
+    end;
+  end;
+end;

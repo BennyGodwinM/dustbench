@@ -71,7 +71,8 @@ pub fn newer(a: &str, b: &str) -> bool {
 /// Read GitHub's "latest release" answer.
 pub fn parse_release(json: &str, slug: &str) -> Result<Release, String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("unexpected answer from GitHub ({e})"))?;
-    let version = v["tag_name"].as_str().ok_or("the answer names no release")?.to_string();
+    // the tag reads "v0.3.0"; versions are written without the letter, like the program's own
+    let version = v["tag_name"].as_str().ok_or("the answer names no release")?.trim().trim_start_matches(['v', 'V']).to_string();
     // only files of this repository's own releases are ever downloaded
     let prefix = format!("https://github.com/{slug}/releases/download/");
     let installer = v["assets"].as_array().into_iter().flatten().find_map(|a| {
@@ -288,7 +289,7 @@ mod tests {
             "assets":[{"name":"evil-setup.exe","browser_download_url":"https://example.com/evil-setup.exe"},
                       {"name":"Dustbench-0.3.0-setup.exe","browser_download_url":"https://github.com/someone/dustbench/releases/download/v0.3.0/Dustbench-0.3.0-setup.exe"}]}"#;
         let r = parse_release(json, "someone/dustbench").unwrap();
-        assert_eq!(r.version, "v0.3.0");
+        assert_eq!(r.version, "0.3.0");
         assert_eq!(r.installer.unwrap().0, "Dustbench-0.3.0-setup.exe");
         assert!(parse_release("{}", "a/b").is_err());
     }

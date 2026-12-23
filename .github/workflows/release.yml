@@ -88,7 +88,7 @@ jobs:
       - name: Picture the installer pages
         if: github.ref_type != 'tag'
         continue-on-error: true
-        timeout-minutes: 3
+        timeout-minutes: 5
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -226,9 +226,44 @@ jobs:
             Get-ChildItem $menu -File | ForEach-Object {
               Write-Host "shortcut: $($_.Name) -> $($shell.CreateShortcut($_.FullName).TargetPath)"
             }
+
+            # second pass, as in an update: with the program running, setup asks to close it. Picture that page.
+            Get-Process -Name "Dustbench-*setup*" -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 2
+            $installed = Join-Path $env:LOCALAPPDATA 'Programs\Dustbench\dustbench.exe'
+            $running = Start-Process $installed -PassThru
+            Start-Sleep -Seconds 5
+            if ($running.HasExited) {
+              # the program found no graphics here: hold its file open instead, which setup notices the same way
+              Write-Host "dustbench did not stay open; holding its file open instead"
+              $holder = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "`$f = [IO.File]::OpenRead('$installed'); Start-Sleep 120"
+              Start-Sleep -Seconds 3
+            }
+            Start-Process $setup
+            $limit = $clock.Elapsed.TotalSeconds + 60
+            $asked = $false
+            while ($clock.Elapsed.TotalSeconds -lt $limit) {
+              Start-Sleep -Milliseconds 700
+              $window = Get-SetupWindow
+              if (-not $window -or [Win]::Class($window) -ne 'TWizardForm') { continue }
+              $controls = @(Get-Controls $window)
+              $texts = ($controls | ForEach-Object Text) -join "`n"
+              if ($texts -match 'Preparing to Install') {
+                Start-Sleep -Milliseconds 500
+                Write-Host $texts
+                $number++
+                Save-Picture $window "$number-close-applications"
+                $asked = $true
+                break
+              }
+              $button = $controls | Where-Object { $_.Class -eq 'TNewButton' -and ($_.Text -replace '&', '') -match '^(Next|Install)' } | Select-Object -First 1
+              if ($button) { [void][Win]::PostMessage($button.Handle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+            }
+            if (-not $asked) { throw "setup did not ask to close the running program" }
           }
           finally {
             Get-Process -Name "Dustbench-*setup*", dustbench -ErrorAction SilentlyContinue | Stop-Process -Force
+            if ($holder) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
           }
 
       - name: Keep the installer pictures
