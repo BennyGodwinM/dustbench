@@ -280,7 +280,9 @@ fn write_result(path: &Path, f: &FrameOut, detailed_geo: bool) -> Result<(), Str
 
 /// Start-up transient borrowed from Wagner's indicial lift curve, stretched over the run.
 fn build_up(progress: f64) -> f64 {
-    let s = 60.0 * progress.clamp(0.0, 1.0);
+    // not held at 1: when the end time is not a whole number of steps the last
+    // step runs past it, and a curve held there would put a kink in the history
+    let s = 60.0 * progress.max(0.0);
     1.0 - 0.165 * (-0.0455 * s).exp() - 0.335 * (-0.3 * s).exp()
 }
 

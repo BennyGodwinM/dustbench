@@ -1305,9 +1305,24 @@ fn save_png(file: &std::path::Path, image: &egui::ColorImage) -> Result<(), Stri
 }
 
 impl eframe::App for App {
+    /// Runs before every frame, and also while the window is minimised or
+    /// hidden, when nothing is drawn. The hand-over from one stage to the next
+    /// and from one sweep run to the next happens here and not in `ui`, so a
+    /// run carries on to its end with the window out of sight.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.tick(ctx);
+    }
+
+    /// A `--shot` run takes no notice of the mouse, so a pointer that happens to
+    /// rest over the window leaves no hover marks in the picture.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if self.shot.is_some() {
+            raw_input.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_) | egui::Event::MouseMoved(_) | egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. }));
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.tick(&ctx);
         self.shot_step(&ctx);
         let mut acts = Vec::new();
         self.shortcuts(&ctx, &mut acts);

@@ -33,6 +33,7 @@ fn main() -> eframe::Result<()> {
     // dustbench <folder>                 open that project folder
     // dustbench --demo <folder>          create the wing template there in demo mode, and open it
     // dustbench --demo-coupled <folder>  the same with the MBDyn-coupled pitch-heave template
+    // dustbench --demo-rotor <folder>    the same with the hovering-rotor template
     // dustbench --version
     // ... --then run | sweep             start a full run or the sweep at once
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -52,10 +53,14 @@ fn main() -> eframe::Result<()> {
     // ... --shot <file.png>   save a picture of the window once it has settled, then close
     let shot = take("--shot");
     let open = match args.as_slice() {
-        [flag, folder] if flag == "--demo" || flag == "--demo-coupled" => {
+        [flag, folder] if matches!(flag.as_str(), "--demo" | "--demo-coupled" | "--demo-rotor") => {
             let folder = std::path::PathBuf::from(folder);
             if !model::Project::exists_in(&folder) {
-                let mut p = if flag == "--demo" { model::template_wing() } else { model::template_aeroelastic() };
+                let mut p = match flag.as_str() {
+                    "--demo" => model::template_wing(),
+                    "--demo-rotor" => model::template_rotor(),
+                    _ => model::template_aeroelastic(),
+                };
                 p.runner.mode = model::RunMode::Demo;
                 p.path = Some(folder.clone());
                 if let Err(e) = p.save() {

@@ -687,7 +687,7 @@ pub fn template_rotor() -> Project {
     p.set("box_length", Val::Real(4.0));
     p.set("n_box", Val::Vec(vec![2.0, 2.0, 3.0]));
     p.set("octree_origin", Val::Vec(vec![-4.0, -4.0, -9.0]));
-    p.refvals = RefValues { s_ref: 3.1416, c_ref: 0.09, b_ref: 2.0, ..Default::default() };
+    p.refvals = RefValues { s_ref: std::f64::consts::PI, c_ref: 0.09, b_ref: 2.0, ..Default::default() };
     p.analyses = vec![Analysis::of_kind("integral_loads", "loads"), Analysis::of_kind("viz", "viz")];
     p
 }

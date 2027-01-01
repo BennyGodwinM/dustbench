@@ -169,6 +169,7 @@ The rest of the set-up is open in the same way: the WSL distribution, the folder
 dustbench <folder>                  open that project folder
 dustbench --demo <folder>           make the wing template there in demo mode, and open it
 dustbench --demo-coupled <folder>   the same with the pitch–heave template
+dustbench --demo-rotor <folder>     the same with the hovering-rotor template
 dustbench --version
    ... --then run | sweep           start a full run, or the sweep, at once
    ... --show <view>[,<view>]       open on a view: page:<name>, results:<tab>, ribbon:<tab>,

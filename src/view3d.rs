@@ -106,6 +106,8 @@ impl Default for Camera {
 }
 
 const FOV: f32 = 0.6;
+/// The camera stops just short of looking straight down or up, where "up" on screen has no meaning.
+const PITCH_MAX: f32 = std::f32::consts::FRAC_PI_2 - 1e-4;
 
 impl Camera {
     fn dir(&self) -> Vec3 {
@@ -350,7 +352,7 @@ impl View3D {
         }
         for (name, yaw, pitch) in [
             ("Iso", -2.2, 0.45),
-            ("Top", -std::f32::consts::FRAC_PI_2, 1.5707),
+            ("Top", -std::f32::consts::FRAC_PI_2, PITCH_MAX),
             ("Front", std::f32::consts::PI, 0.0),
             ("Side", -std::f32::consts::FRAC_PI_2, 0.0),
         ] {
@@ -381,7 +383,7 @@ impl View3D {
         } else if resp.dragged_by(egui::PointerButton::Primary) {
             let d = resp.drag_delta();
             self.cam.yaw -= d.x * 0.008;
-            self.cam.pitch = (self.cam.pitch + d.y * 0.008).clamp(-1.5707, 1.5707);
+            self.cam.pitch = (self.cam.pitch + d.y * 0.008).clamp(-PITCH_MAX, PITCH_MAX);
         }
         if resp.hovered() {
             let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
