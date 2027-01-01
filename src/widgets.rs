@@ -142,6 +142,31 @@ fn linear_marks(input: GridInput) -> Vec<GridMark> {
     (first..=last).map(|i| GridMark { value: i as f64 * step, step_size: step }).collect()
 }
 
+/// The smallest of 1, 2, 5 × a power of ten that is not below `x`.
+fn nice_step_up(x: f64) -> f64 {
+    let unit = 10f64.powf(x.log10().floor());
+    let m = x / unit;
+    unit * if m <= 1.0 { 1.0 } else if m <= 2.0 { 2.0 } else if m <= 5.0 { 5.0 } else { 10.0 }
+}
+
+/// Closest two grid lines may come before the plot stops drawing them [points].
+const GRID_MIN: f32 = 8.0;
+/// Room one x label needs [points].
+const X_LABEL_ROOM: f64 = 50.0;
+
+/// x grid lines: round values as close together as their labels allow, so a
+/// sweep from -4 to 10 degrees is labelled at its points and not only at 0 and 10.
+fn x_marks(input: GridInput) -> Vec<GridMark> {
+    let (lo, hi) = input.bounds;
+    let per_point = input.base_step_size / GRID_MIN as f64;
+    if !(hi - lo).is_finite() || hi <= lo || !per_point.is_finite() || per_point <= 0.0 {
+        return Vec::new();
+    }
+    let step = nice_step_up(per_point * X_LABEL_ROOM);
+    let (first, last) = ((lo / step).ceil() as i64, (hi / step).floor() as i64);
+    (first..=last).map(|i| GridMark { value: i as f64 * step, step_size: step }).collect()
+}
+
 /// The same for an axis whose values are log10: round numbers (1, 2, 5 per
 /// decade) rather than round exponents, so that a short range still has labels.
 fn log_marks(input: GridInput) -> Vec<GridMark> {
@@ -226,10 +251,13 @@ pub fn plot(ui: &mut Ui, id: &str, series: &[Series], o: PlotOpts<'_>) {
         .min_thickness(52.0)
         .label_spacing(8.0..=10.0)
         .formatter(move |mark, _| if log_y { log_label(mark) } else { linear_label(mark) });
+    let x_axis = AxisHints::new_x().label(o.x_label.to_string()).label_spacing(8.0..=10.0).formatter(|mark, _| linear_label(mark));
     let plot = Plot::new(id)
         .height(o.height)
-        .x_axis_label(o.x_label)
+        .custom_x_axes(vec![x_axis])
         .custom_y_axes(vec![y_axis])
+        .grid_spacing(GRID_MIN..=300.0)
+        .x_grid_spacer(x_marks)
         .y_grid_spacer(move |input| if log_y { log_marks(input) } else { linear_marks(input) })
         .allow_scroll(false)
         .set_margin_fraction(egui::vec2(0.03, 0.12));
@@ -260,5 +288,34 @@ pub fn short_path(path: &Path, max: usize) -> String {
         s
     } else {
         format!("…{}", s.chars().skip(n - max + 1).collect::<String>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An axis `width` points wide showing `lo..hi`.
+    fn marks(lo: f64, hi: f64, width: f64) -> Vec<f64> {
+        x_marks(GridInput { bounds: (lo, hi), base_step_size: (hi - lo) / width * GRID_MIN as f64 }).iter().map(|m| m.value).collect()
+    }
+
+    #[test]
+    fn x_marks_are_round_and_leave_room_for_their_labels() {
+        // a sweep of angle of attack on a wide plot: every whole degree
+        assert_eq!(marks(-4.4, 10.4, 1090.0), (-4..=10).map(f64::from).collect::<Vec<_>>());
+        // the same sweep on a narrow plot: every five degrees
+        assert_eq!(marks(-4.4, 10.4, 300.0), vec![0.0, 5.0, 10.0]);
+        // one second of history: tenths
+        let tenths = marks(-0.03, 1.03, 580.0);
+        assert_eq!(tenths.len(), 11);
+        assert!((tenths[3] - 0.3).abs() < 1e-12);
+        // whatever the range, neighbours are at least a label apart
+        for (lo, hi, width) in [(0.0, 1e-6, 400.0), (-3e5, 7e5, 900.0), (29.0, 61.0, 250.0)] {
+            let m = marks(lo, hi, width);
+            assert!(m.len() >= 2, "{lo}..{hi}: {m:?}");
+            assert!((m[1] - m[0]) / (hi - lo) * width >= X_LABEL_ROOM - 1e-9);
+        }
+        assert!(marks(1.0, 1.0, 500.0).is_empty());
     }
 }

@@ -275,7 +275,7 @@ Each time step: move the bodies, shed a new row of wake, solve for the surface s
 
 - Time step. A wake element shed in one step should be about as long as a trailing-edge element is wide in the chordwise direction: `dt ≈ (chordwise element size at the trailing edge) / U`. For rotors, 5 to 10 degrees of rotation per step.
 - Run length. The starting vortex must be carried far enough away not to matter: for a wing, a distance of 10 to 20 chords or several spans; for a hovering rotor, many revolutions.
-- Convergence check. The Run page plots the change of the total force between results on a logarithmic scale. A settled solution shows flat forces and a change that has fallen by orders of magnitude. An oscillating but bounded load, for example from a rotor, is converged when its cycles repeat.
+- Convergence check. The Run page plots the change of the total force between results on a logarithmic scale, as a fraction of the largest force the run has reached. A settled solution shows flat forces and a change that has fallen by orders of magnitude. An oscillating but bounded load, for example from a rotor, is converged when its cycles repeat.
 
 ### 7.7 Loads and coefficients
 

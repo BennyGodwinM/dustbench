@@ -67,7 +67,7 @@ impl App {
                     ui.strong(conv_title);
                     widgets::empty_plot(ui, each, "Needs at least three results");
                 } else {
-                    widgets::plot(ui, "run_conv", &[Series::new("|ΔF| / |F|", 0, change)], PlotOpts { title: conv_title, height: each, log_y: true, ..Default::default() });
+                    widgets::plot(ui, "run_conv", &[Series::new("|ΔF| / largest |F|", 0, change)], PlotOpts { title: conv_title, height: each, log_y: true, ..Default::default() });
                 }
                 ui.label(theme::muted("Forces are summed by the GUI from each result file, in the global frame. A flat force and a falling change mean a settled solution."));
             });

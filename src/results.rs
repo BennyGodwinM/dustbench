@@ -271,13 +271,19 @@ pub fn wind_axes(u_inf: P3, lift_axis: P3) -> Option<(P3, P3, P3)> {
     Some((d, cross(l, d), l))
 }
 
-/// Relative change of `|F|` between consecutive samples, the GUI's
-/// convergence measure. First entry is `None`.
+/// Change of the total force between consecutive samples, as a fraction of
+/// the largest `|F|` the run has reached so far: the GUI's convergence
+/// measure. First entry is `None`.
+///
+/// The largest force, not the current one, is the yardstick because a load
+/// that settles at zero (a wing on springs coming to rest at no incidence)
+/// would otherwise be divided by almost nothing and never look settled.
 pub fn relative_change(history: &[LoadSample]) -> Vec<Option<f64>> {
     let mut out = vec![None; history.len().min(1)];
+    let mut peak = history.first().map_or(0.0, |s| norm(s.total.f));
     for w in history.windows(2) {
-        let scale = norm(w[1].total.f).max(1e-30);
-        out.push(Some(norm(sub(w[1].total.f, w[0].total.f)) / scale));
+        peak = peak.max(norm(w[1].total.f));
+        out.push(Some(norm(sub(w[1].total.f, w[0].total.f)) / peak.max(1e-30)));
     }
     out
 }
@@ -400,6 +406,13 @@ mod tests {
         let mk = |fz: f64| LoadSample { total: Load { f: [0.0, 0.0, fz], m: [0.0; 3] }, ..Default::default() };
         let h = vec![mk(1.0), mk(2.0), mk(2.0)];
         assert_eq!(relative_change(&h), vec![None, Some(0.5), Some(0.0)]);
+        // a load that dies out around zero counts as settling: each swing is
+        // measured against the largest force of the run, not against itself
+        let decaying: Vec<LoadSample> = (0..200).map(|k| mk(100.0 * (-0.05 * k as f64).exp() * (0.7 * k as f64).cos())).collect();
+        let change: Vec<f64> = relative_change(&decaying).into_iter().flatten().collect();
+        assert!(change.iter().all(|c| *c <= 2.0));
+        let (early, late) = (change[..20].iter().cloned().fold(0.0, f64::max), change[179..].iter().cloned().fold(0.0, f64::max));
+        assert!(late < early * 1e-3, "early {early}, late {late}");
         let (mean, std, n) = statistics(&h, None, 0.0).unwrap();
         assert_eq!(n, 3);
         assert!((mean[2] - 5.0 / 3.0).abs() < 1e-12 && std[2] > 0.0);
